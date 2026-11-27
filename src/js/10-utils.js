@@ -1,0 +1,144 @@
+/*
+ * 10-utils.js
+ *
+ * 純工具函式:日期計算、時間格式化、資料正規化、HTML 跳脫與螢幕報讀器播報。
+ * 這一層不碰 APP_STATE 的內容,只做輸入 → 輸出的轉換,方便單獨推理。
+ */
+
+
+// ==================== 工具函數 ====================
+function generateId() {
+  return `card-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+}
+
+
+// 以「使用者當地日期」產生 YYYY-MM-DD。
+// 不能用 toISOString():那是 UTC 日期,在 UTC+8 的凌晨 0-8 點會算成前一天,
+// 導致「今天到期」被誤判為逾期。
+function getTodayDate() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function isOverdue(dueDate) {
+  if (!dueDate) return false;
+  return dueDate < getTodayDate();
+}
+
+function isToday(dueDate) {
+  if (!dueDate) return false;
+  return dueDate === getTodayDate();
+}
+
+
+
+// ---------- 學生情境工具 ----------
+
+// 以「本地日期」計算相差天數。今天為 0,明天為 1,逾期為負數。
+function daysUntil(dueDate) {
+  if (!dueDate) return null;
+  const today = new Date(getTodayDate() + 'T00:00:00');
+  const target = new Date(dueDate + 'T00:00:00');
+  if (isNaN(today.getTime()) || isNaN(target.getTime())) return null;
+  return Math.round((target.getTime() - today.getTime()) / 86400000);
+}
+
+
+// 「今天」「明天」「剩 3 天」「已逾期 2 天」
+function formatDueRelative(dueDate) {
+  const days = daysUntil(dueDate);
+  if (days === null) return '';
+  if (days < 0) return '已逾期 ' + Math.abs(days) + ' 天';
+  if (days === 0) return '今天';
+  if (days === 1) return '明天';
+  return '剩 ' + days + ' 天';
+}
+
+
+// 以本地日期位移產生 YYYY-MM-DD(範例資料用)
+function dateOffset(days) {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return y + '-' + m + '-' + day;
+}
+
+function normalizeType(type) {
+  return TASK_TYPES[type] ? type : TYPE_FALLBACK;
+}
+
+
+// 預估時數以「分鐘」儲存,0 代表未估;上限 200 小時避免誤輸入
+function normalizeEstimate(value) {
+  const num = Number(value);
+  if (!isFinite(num) || num <= 0) return 0;
+  return Math.min(200 * 60, Math.round(num));
+}
+
+
+// 分鐘 → 「1 小時 30 分」,只在顯示時轉換
+function formatMinutes(minutes) {
+  const value = normalizeEstimate(minutes);
+  if (value <= 0) return '0 分';
+  const h = Math.floor(value / 60);
+  const m = value % 60;
+  if (h && m) return h + ' 小時 ' + m + ' 分';
+  if (h) return h + ' 小時';
+  return m + ' 分';
+}
+
+
+// 子任務一律正規化:沒有 id 就補一個,沒有標題的丟棄
+function normalizeSubtasks(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  raw.forEach((item, index) => {
+    if (!item || typeof item !== 'object') return;
+    const title = typeof item.title === 'string' ? item.title.trim() : '';
+    if (!title) return;
+    out.push({
+      id: (typeof item.id === 'string' && item.id)
+        ? item.id
+        : 'sub-' + index + '-' + Math.random().toString(36).substr(2, 6),
+      title: title,
+      done: item.done === true
+    });
+  });
+  return out;
+}
+
+
+// 「比賽只在已報名後才寫入」這條規則集中在這裡,不散落在各處 UI 判斷。
+// 非比賽類型一律視為已報名(此欄位對它們沒有意義)。
+function isContestRegistered(card) {
+  if (!card || normalizeType(card.type) !== 'contest') return true;
+  return card.registered === true;
+}
+
+function canAddAsContest(registered) {
+  return registered === true;
+}
+
+function escapeHtml(text) {
+  const div = document.createElement('div');
+  div.textContent = String(text == null ? '' : text);
+  return div.innerHTML;
+}
+
+
+// 螢幕報讀器播報(操作結果不應只有視覺回饋)
+function announce(message) {
+  const region = document.getElementById('liveRegion');
+  if (!region) return;
+
+  region.textContent = '';
+  clearTimeout(announce.timer);
+  announce.timer = setTimeout(() => {
+    region.textContent = message;
+  }, 30);
+}

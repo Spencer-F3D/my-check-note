@@ -1,0 +1,272 @@
+/*
+ * 06-student.css
+ *
+ * 學生身分適配:本週負荷、今日焦點、類型徽章、科目、倒數、預估時長、子任務。
+ *
+ * 載入順序由 index.html 的 <link> 標籤決定,本檔順序一旦變動可能影響層疊。
+ */
+
+/* ===== 學生身分適配 ===== */
+.workload {
+  margin-top: 1rem;
+  padding: 0.875rem 1rem;
+  background: #f7fafc;
+  border: 1px solid #cbd5e0;
+  border-radius: 8px;
+}
+
+.workload-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.workload-title {
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #2d3748;
+}
+
+.workload-value {
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: #2d3748;
+}
+
+.workload-detail {
+  margin-top: 0.25rem;
+  font-size: 0.8125rem;
+  color: #4a5568;
+}
+
+.workload-warn {
+  margin-top: 0.375rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: #9c4221;
+}
+
+.focus-panel {
+  margin-top: 1rem;
+  padding: 1rem;
+  background: white;
+  border: 1px solid #cbd5e0;
+  border-radius: 8px;
+}
+
+.focus-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+
+.focus-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: #2d3748;
+}
+
+.focus-sub {
+  font-size: 0.8125rem;
+  color: #4a5568;
+}
+
+.focus-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.focus-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  width: 100%;
+  padding: 0.5rem 0.625rem;
+  border: 1px solid #cbd5e0;
+  border-radius: 6px;
+  background: #f7fafc;
+  font-family: inherit;
+  font-size: 0.875rem;
+  color: #2d3748;
+  text-align: left;
+  cursor: pointer;
+}
+
+.focus-item:hover {
+  background: #edf2f7;
+}
+
+.focus-item:focus-visible {
+  outline: none;
+  border-color: #4299e1;
+  box-shadow: 0 0 0 3px rgba(66, 153, 225, 0.35);
+}
+
+.focus-item-title {
+  font-weight: 600;
+  word-wrap: break-word;
+}
+
+.focus-item-why {
+  font-size: 0.75rem;
+  color: #4a5568;
+}
+
+.focus-empty {
+  font-size: 0.875rem;
+  color: #4a5568;
+}
+
+.type-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+}
+
+.type-exam { background: #fed7d7; color: #9b2c2c; }
+.type-contest { background: #feebc8; color: #9c4221; }
+.type-report { background: #bee3f8; color: #2c5282; }
+.type-homework { background: #c6f6d5; color: #22543d; }
+.type-other { background: #e2e8f0; color: #2d3748; }
+
+.card-subject {
+  font-size: 0.75rem;
+  color: #4a5568;
+}
+
+.card-countdown {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #2c5282;
+}
+
+.card-countdown.soon { color: #9c4221; }
+.card-countdown.overdue { color: #9b2c2c; }
+
+.card-estimate {
+  font-size: 0.75rem;
+  color: #4a5568;
+}
+
+.card-subtasks {
+  margin-top: 0.5rem;
+}
+
+.subtask-summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.75rem;
+  color: #4a5568;
+}
+
+.subtask-bar {
+  flex: 1;
+  height: 6px;
+  background: #e2e8f0;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.subtask-bar-fill {
+  display: block;
+  height: 100%;
+  background: #2f855a;
+}
+
+.subtask-list {
+  list-style: none;
+  margin: 0.375rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.subtask-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.375rem;
+  font-size: 0.8125rem;
+  color: #2d3748;
+  cursor: pointer;
+}
+
+.subtask-item input {
+  margin: 0.1875rem 0 0;
+  flex: none;
+}
+
+.subtask-item-label {
+  word-wrap: break-word;
+  overflow-wrap: anywhere;
+}
+
+.subtask-item.subtask-done .subtask-item-label {
+  text-decoration: line-through;
+  color: #4a5568;
+}
+
+.subtask-all-done {
+  margin-top: 0.375rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #22543d;
+}
+
+.subtask-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+}
+
+.subtask-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.subtask-row .form-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.subtask-empty,
+.form-hint {
+  font-size: 0.8125rem;
+  color: #4a5568;
+}
+
+.form-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  font-size: 0.875rem;
+  color: #2d3748;
+}
+
+.form-input-num {
+  max-width: 6.5rem;
+}
+
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  color: #2d3748;
+  cursor: pointer;
+}

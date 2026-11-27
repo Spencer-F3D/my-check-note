@@ -1,0 +1,44 @@
+/*
+ * 08-utilities.css
+ *
+ * 無障礙與輔助工具類:螢幕閱讀器專用、鍵盤提示、篩選摘要。
+ *
+ * 載入順序由 index.html 的 <link> 標籤決定,本檔順序一旦變動可能影響層疊。
+ */
+
+.keyboard-hint {
+  font-size: 0.75rem;
+  color: #6b7684;
+  margin-top: 1rem;
+  text-align: center;
+}
+
+.filter-summary {
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
+  color: #2c5282;
+  background: #ebf8ff;
+  border: 1px solid #bee3f8;
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.filter-summary[hidden] {
+  display: none;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0,0,0,0);
+  white-space: nowrap;
+  border-width: 0;
+}

@@ -1,0 +1,123 @@
+/*
+ * 04-card.css
+ *
+ * 卡片本體與其內容:標題、meta 列、截止日、優先順序徽章、標籤、備註。
+ *
+ * 載入順序由 index.html 的 <link> 標籤決定,本檔順序一旦變動可能影響層疊。
+ */
+
+.card {
+  background: white;
+  border-radius: 6px;
+  padding: 0.875rem;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+  cursor: pointer;
+  transition: all 0.2s;
+  border: 2px solid transparent;
+}
+
+.card:hover {
+  box-shadow: 0 4px 6px rgba(0,0,0,0.15);
+  transform: translateY(-1px);
+}
+
+.card:focus {
+  outline: none;
+  border-color: #4299e1;
+  box-shadow: 0 0 0 3px rgba(66, 153, 225, 0.2);
+}
+
+.card.dragging {
+  opacity: 0.5;
+}
+
+.card.selected {
+  border-color: #4299e1;
+  box-shadow: 0 0 0 3px rgba(66, 153, 225, 0.2);
+}
+
+.card-title {
+  font-weight: 600;
+  color: #2d3748;
+  margin-bottom: 0.5rem;
+  word-wrap: break-word;
+}
+
+.card-meta {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 0.5rem;
+}
+
+.card-due {
+  font-size: 0.75rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.card-due.overdue {
+  background: #fed7d7;
+  color: #9b2c2c;
+  font-weight: 600;
+}
+
+.card-due.today {
+  background: #feebc8;
+  color: #9c4221;
+  font-weight: 600;
+}
+
+.card-due.upcoming {
+  background: #e6fffa;
+  color: #234e52;
+}
+
+.priority-badge {
+  font-size: 0.75rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+  font-weight: 500;
+}
+
+.priority-high {
+  background: #fed7d7;
+  color: #9b2c2c;
+}
+
+.priority-medium {
+  background: #feebc8;
+  color: #9c4221;
+}
+
+.priority-low {
+  background: #bee3f8;
+  color: #2c5282;
+}
+
+.tag {
+  font-size: 0.75rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+  background: #e6fffa;
+  color: #234e52;
+}
+
+.card-notes {
+  font-size: 0.8125rem;
+  color: #4a5568;
+  margin-bottom: 0.25rem;
+  word-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+.card-list.drag-over {
+  background: #cbd5e0;
+  border-radius: 6px;
+  outline: 2px dashed #4299e1;
+  outline-offset: 2px;
+}

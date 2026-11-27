@@ -1,0 +1,16 @@
+/*
+ * 07-retention.css
+ *
+ * 完成卡片的剩餘保留天數標記。
+ *
+ * 載入順序由 index.html 的 <link> 標籤決定,本檔順序一旦變動可能影響層疊。
+ */
+
+/* ===== 完成卡片保留期 ===== */
+.card-retention {
+  font-size: 0.75rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 4px;
+  background: #e2e8f0;
+  color: #2d3748;
+}
