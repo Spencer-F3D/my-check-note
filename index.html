@@ -1,0 +1,3278 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>學生任務看板</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft JhengHei", sans-serif;
+      background: #f5f7fa;
+      padding: 1rem;
+      min-height: 100vh;
+    }
+
+    .header {
+      background: white;
+      padding: 1.5rem;
+      border-radius: 8px;
+      margin-bottom: 1.5rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+
+    .header h1 {
+      font-size: 1.5rem;
+      margin-bottom: 1rem;
+      color: #1a202c;
+    }
+
+    .stats {
+      display: flex;
+      gap: 1.5rem;
+      flex-wrap: wrap;
+      margin-bottom: 1rem;
+    }
+
+    .stat-item {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+
+    .stat-label {
+      font-size: 0.875rem;
+      color: #5f6b7a;
+    }
+
+    .stat-value {
+      font-size: 1.5rem;
+      font-weight: 600;
+      color: #2d3748;
+    }
+
+    .stat-value.overdue {
+      color: #e53e3e;
+    }
+
+    .controls {
+      display: flex;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .search-box {
+      flex: 1;
+      min-width: 200px;
+      padding: 0.5rem 0.75rem;
+      border: 1px solid #cbd5e0;
+      border-radius: 6px;
+      font-size: 0.875rem;
+    }
+
+    .search-box:focus {
+      outline: none;
+      border-color: #4299e1;
+      box-shadow: 0 0 0 3px rgba(66, 153, 225, 0.1);
+    }
+
+    select {
+      padding: 0.5rem 0.75rem;
+      border: 1px solid #cbd5e0;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      background: white;
+    }
+
+    select:focus {
+      outline: none;
+      border-color: #4299e1;
+      box-shadow: 0 0 0 3px rgba(66, 153, 225, 0.1);
+    }
+
+    .btn {
+      padding: 0.5rem 1rem;
+      border: none;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .btn-primary {
+      background: #2b6cb0;
+      color: white;
+    }
+
+    .btn-primary:hover {
+      background: #2c5282;
+    }
+
+    .btn-primary:focus {
+      outline: none;
+      box-shadow: 0 0 0 3px rgba(66, 153, 225, 0.3);
+    }
+
+    .btn-secondary {
+      background: #e2e8f0;
+      color: #2d3748;
+    }
+
+    .btn-secondary:hover {
+      background: #cbd5e0;
+    }
+
+    .btn-secondary:focus {
+      outline: none;
+      box-shadow: 0 0 0 3px rgba(226, 232, 240, 0.5);
+    }
+
+    .btn-danger {
+      background: #c53030;
+      color: white;
+    }
+
+    .btn-danger:hover {
+      background: #f56565;
+    }
+
+    .board {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1rem;
+    }
+
+    @media (max-width: 1024px) {
+      .board {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    @media (max-width: 640px) {
+      .board {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .column {
+      background: #e2e8f0;
+      border-radius: 8px;
+      padding: 1rem;
+      min-height: 500px;
+    }
+
+    .column-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1rem;
+      padding-bottom: 0.75rem;
+      border-bottom: 2px solid #cbd5e0;
+    }
+
+    .column-title {
+      font-size: 1rem;
+      font-weight: 600;
+      color: #2d3748;
+    }
+
+    .column-count {
+      background: white;
+      color: #4a5568;
+      padding: 0.25rem 0.5rem;
+      border-radius: 12px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+
+    .card-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.75rem;
+      min-height: 100px;
+    }
+
+    .card {
+      background: white;
+      border-radius: 6px;
+      padding: 0.875rem;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      cursor: pointer;
+      transition: all 0.2s;
+      border: 2px solid transparent;
+    }
+
+    .card:hover {
+      box-shadow: 0 4px 6px rgba(0,0,0,0.15);
+      transform: translateY(-1px);
+    }
+
+    .card:focus {
+      outline: none;
+      border-color: #4299e1;
+      box-shadow: 0 0 0 3px rgba(66, 153, 225, 0.2);
+    }
+
+    .card.dragging {
+      opacity: 0.5;
+    }
+
+    .card.selected {
+      border-color: #4299e1;
+      box-shadow: 0 0 0 3px rgba(66, 153, 225, 0.2);
+    }
+
+    .card-title {
+      font-weight: 600;
+      color: #2d3748;
+      margin-bottom: 0.5rem;
+      word-wrap: break-word;
+    }
+
+    .card-meta {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-top: 0.5rem;
+    }
+
+    .card-due {
+      font-size: 0.75rem;
+      padding: 0.25rem 0.5rem;
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      gap: 0.25rem;
+    }
+
+    .card-due.overdue {
+      background: #fed7d7;
+      color: #9b2c2c;
+      font-weight: 600;
+    }
+
+    .card-due.today {
+      background: #feebc8;
+      color: #9c4221;
+      font-weight: 600;
+    }
+
+    .card-due.upcoming {
+      background: #e6fffa;
+      color: #234e52;
+    }
+
+    .priority-badge {
+      font-size: 0.75rem;
+      padding: 0.25rem 0.5rem;
+      border-radius: 4px;
+      font-weight: 500;
+    }
+
+    .priority-high {
+      background: #fed7d7;
+      color: #9b2c2c;
+    }
+
+    .priority-medium {
+      background: #feebc8;
+      color: #9c4221;
+    }
+
+    .priority-low {
+      background: #bee3f8;
+      color: #2c5282;
+    }
+
+    .tag {
+      font-size: 0.75rem;
+      padding: 0.25rem 0.5rem;
+      border-radius: 4px;
+      background: #e6fffa;
+      color: #234e52;
+    }
+
+    .modal {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: rgba(0,0,0,0.5);
+      z-index: 1000;
+      padding: 1rem;
+      overflow-y: auto;
+    }
+
+    .modal.active {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .modal-content {
+      background: white;
+      border-radius: 8px;
+      padding: 1.5rem;
+      max-width: 500px;
+      width: 100%;
+      max-height: 90vh;
+      overflow-y: auto;
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 1.5rem;
+    }
+
+    .modal-title {
+      font-size: 1.25rem;
+      font-weight: 600;
+      color: #2d3748;
+    }
+
+    .close-btn {
+      background: none;
+      border: none;
+      font-size: 1.5rem;
+      color: #5f6b7a;
+      cursor: pointer;
+      padding: 0;
+      width: 2rem;
+      height: 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+    }
+
+    .close-btn:hover {
+      background: #e2e8f0;
+      color: #2d3748;
+    }
+
+    .close-btn:focus {
+      outline: none;
+      box-shadow: 0 0 0 3px rgba(226, 232, 240, 0.5);
+    }
+
+    .form-group {
+      margin-bottom: 1rem;
+    }
+
+    .form-label {
+      display: block;
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: #4a5568;
+      margin-bottom: 0.5rem;
+    }
+
+    .form-input {
+      width: 100%;
+      padding: 0.5rem 0.75rem;
+      border: 1px solid #cbd5e0;
+      border-radius: 6px;
+      font-size: 0.875rem;
+    }
+
+    .form-input:focus {
+      outline: none;
+      border-color: #4299e1;
+      box-shadow: 0 0 0 3px rgba(66, 153, 225, 0.1);
+    }
+
+    textarea.form-input {
+      resize: vertical;
+      min-height: 80px;
+    }
+
+    .form-actions {
+      display: flex;
+      gap: 0.75rem;
+      margin-top: 1.5rem;
+    }
+
+    .form-actions .btn {
+      flex: 1;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 2rem 1rem;
+      color: #5f6b7a;
+      font-size: 0.875rem;
+    }
+
+    .wip-limit-warning {
+      background: #fed7d7;
+      color: #9b2c2c;
+      padding: 0.75rem;
+      border-radius: 6px;
+      margin-top: 0.5rem;
+      font-size: 0.875rem;
+      display: none;
+    }
+
+    .wip-limit-warning.active {
+      display: block;
+    }
+
+    .keyboard-hint {
+      font-size: 0.75rem;
+      color: #6b7684;
+      margin-top: 1rem;
+      text-align: center;
+    }
+
+    .inline-field {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.875rem;
+      color: #4a5568;
+    }
+
+    .wip-input {
+      width: 4.5rem;
+      padding: 0.5rem;
+      border: 1px solid #cbd5e0;
+      border-radius: 6px;
+      font-size: 0.875rem;
+      text-align: center;
+    }
+
+    .wip-input:focus {
+      outline: none;
+      border-color: #4299e1;
+      box-shadow: 0 0 0 3px rgba(66, 153, 225, 0.1);
+    }
+
+    .filter-summary {
+      margin-top: 0.75rem;
+      font-size: 0.875rem;
+      color: #2c5282;
+      background: #ebf8ff;
+      border: 1px solid #bee3f8;
+      border-radius: 6px;
+      padding: 0.5rem 0.75rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .filter-summary[hidden] {
+      display: none;
+    }
+
+    .link-btn {
+      background: none;
+      border: none;
+      padding: 0;
+      color: #2b6cb0;
+      font-size: 0.875rem;
+      text-decoration: underline;
+      cursor: pointer;
+      border-radius: 4px;
+    }
+
+    .link-btn:focus-visible {
+      outline: none;
+      box-shadow: 0 0 0 3px rgba(66, 153, 225, 0.35);
+    }
+
+    .card-notes {
+      font-size: 0.8125rem;
+      color: #4a5568;
+      margin-bottom: 0.25rem;
+      word-wrap: break-word;
+      white-space: pre-wrap;
+    }
+
+    .card-list.drag-over {
+      background: #cbd5e0;
+      border-radius: 6px;
+      outline: 2px dashed #4299e1;
+      outline-offset: 2px;
+    }
+
+    .column.at-limit .column-count {
+      background: #fed7d7;
+      color: #9b2c2c;
+    }
+
+    .column:focus-within {
+      box-shadow: 0 0 0 2px rgba(66, 153, 225, 0.25);
+    }
+
+    /* ===== 卡片「更多」選單 ===== */
+    .card {
+      position: relative;
+    }
+
+    /* 選單展開時提升「卡片本身」的堆疊層級。
+       子元素再高的 z-index 也逃不出父層的堆疊範圍,
+       所以只調 .card-menu 的 z-index 治不了「被下方卡片蓋住」。 */
+    .card.menu-open {
+      z-index: 40;
+    }
+
+    .card-title {
+      padding-right: 1.75rem;
+    }
+
+    .card-menu-btn {
+      position: absolute;
+      top: 0.5rem;
+      right: 0.5rem;
+      width: 1.75rem;
+      height: 1.75rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid transparent;
+      border-radius: 4px;
+      background: transparent;
+      color: #4a5568;
+      font-family: inherit;
+      font-size: 1rem;
+      line-height: 1;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .card-menu-btn:hover {
+      background: #edf2f7;
+      border-color: #cbd5e0;
+    }
+
+    .card-menu-btn:focus-visible {
+      outline: none;
+      border-color: #4299e1;
+      box-shadow: 0 0 0 3px rgba(66, 153, 225, 0.35);
+    }
+
+    .card-menu-btn[aria-expanded="true"] {
+      background: #edf2f7;
+      border-color: #a0aec0;
+    }
+
+    .card-menu {
+      position: absolute;
+      z-index: 30;
+      top: 2.5rem;
+      right: 0.5rem;
+      min-width: 11rem;
+      padding: 0.25rem;
+      background: white;
+      border: 1px solid #cbd5e0;
+      border-radius: 6px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
+    }
+
+    .card-menu[hidden] {
+      display: none;
+    }
+
+    /* 卡片靠近視窗底部時, 選單改為向上展開, 否則會超出可視範圍 */
+    .card-menu.card-menu-up {
+      top: auto;
+      bottom: 2.5rem;
+    }
+
+    .card-menu-item {
+      display: block;
+      width: 100%;
+      padding: 0.5rem 0.625rem;
+      border: none;
+      border-radius: 4px;
+      background: transparent;
+      color: #2d3748;
+      font-family: inherit;
+      font-size: 0.8125rem;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .card-menu-item:hover:not(:disabled) {
+      background: #edf2f7;
+    }
+
+    .card-menu-item:focus-visible {
+      outline: none;
+      background: #e2e8f0;
+      box-shadow: inset 0 0 0 2px #4299e1;
+    }
+
+    .card-menu-item:disabled {
+      /* #718096 對白底只有 4.02:1, 未達 WCAG AA 的 4.5:1。
+         加深到 #616c7e (5.31:1) 仍看得出是停用狀態, 但可讀性足夠。 */
+      color: #616c7e;
+      cursor: default;
+    }
+
+    .card-menu-item.card-menu-danger {
+      color: #9b2c2c;
+      font-weight: 600;
+    }
+
+    .card-menu-item.card-menu-danger:hover:not(:disabled) {
+      background: #fed7d7;
+    }
+
+    /* ===== 學生身分適配 ===== */
+    .workload {
+      margin-top: 1rem;
+      padding: 0.875rem 1rem;
+      background: #f7fafc;
+      border: 1px solid #cbd5e0;
+      border-radius: 8px;
+    }
+
+    .workload-head {
+      display: flex;
+      align-items: baseline;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .workload-title {
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: #2d3748;
+    }
+
+    .workload-value {
+      font-size: 1.125rem;
+      font-weight: 600;
+      color: #2d3748;
+    }
+
+    .workload-detail {
+      margin-top: 0.25rem;
+      font-size: 0.8125rem;
+      color: #4a5568;
+    }
+
+    .workload-warn {
+      margin-top: 0.375rem;
+      font-size: 0.8125rem;
+      font-weight: 600;
+      color: #9c4221;
+    }
+
+    .focus-panel {
+      margin-top: 1rem;
+      padding: 1rem;
+      background: white;
+      border: 1px solid #cbd5e0;
+      border-radius: 8px;
+    }
+
+    .focus-head {
+      display: flex;
+      align-items: baseline;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      margin-bottom: 0.5rem;
+    }
+
+    .focus-title {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 600;
+      color: #2d3748;
+    }
+
+    .focus-sub {
+      font-size: 0.8125rem;
+      color: #4a5568;
+    }
+
+    .focus-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .focus-item {
+      display: flex;
+      flex-direction: column;
+      gap: 0.125rem;
+      width: 100%;
+      padding: 0.5rem 0.625rem;
+      border: 1px solid #cbd5e0;
+      border-radius: 6px;
+      background: #f7fafc;
+      font-family: inherit;
+      font-size: 0.875rem;
+      color: #2d3748;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .focus-item:hover {
+      background: #edf2f7;
+    }
+
+    .focus-item:focus-visible {
+      outline: none;
+      border-color: #4299e1;
+      box-shadow: 0 0 0 3px rgba(66, 153, 225, 0.35);
+    }
+
+    .focus-item-title {
+      font-weight: 600;
+      word-wrap: break-word;
+    }
+
+    .focus-item-why {
+      font-size: 0.75rem;
+      color: #4a5568;
+    }
+
+    .focus-empty {
+      font-size: 0.875rem;
+      color: #4a5568;
+    }
+
+    .type-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.25rem;
+      font-size: 0.75rem;
+      font-weight: 500;
+      padding: 0.25rem 0.5rem;
+      border-radius: 4px;
+    }
+
+    .type-exam { background: #fed7d7; color: #9b2c2c; }
+    .type-contest { background: #feebc8; color: #9c4221; }
+    .type-report { background: #bee3f8; color: #2c5282; }
+    .type-homework { background: #c6f6d5; color: #22543d; }
+    .type-other { background: #e2e8f0; color: #2d3748; }
+
+    .card-subject {
+      font-size: 0.75rem;
+      color: #4a5568;
+    }
+
+    .card-countdown {
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #2c5282;
+    }
+
+    .card-countdown.soon { color: #9c4221; }
+    .card-countdown.overdue { color: #9b2c2c; }
+
+    .card-estimate {
+      font-size: 0.75rem;
+      color: #4a5568;
+    }
+
+    .card-subtasks {
+      margin-top: 0.5rem;
+    }
+
+    .subtask-summary {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.75rem;
+      color: #4a5568;
+    }
+
+    .subtask-bar {
+      flex: 1;
+      height: 6px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .subtask-bar-fill {
+      display: block;
+      height: 100%;
+      background: #2f855a;
+    }
+
+    .subtask-list {
+      list-style: none;
+      margin: 0.375rem 0 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+    }
+
+    .subtask-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.375rem;
+      font-size: 0.8125rem;
+      color: #2d3748;
+      cursor: pointer;
+    }
+
+    .subtask-item input {
+      margin: 0.1875rem 0 0;
+      flex: none;
+    }
+
+    .subtask-item-label {
+      word-wrap: break-word;
+      overflow-wrap: anywhere;
+    }
+
+    .subtask-item.subtask-done .subtask-item-label {
+      text-decoration: line-through;
+      color: #4a5568;
+    }
+
+    .subtask-all-done {
+      margin-top: 0.375rem;
+      font-size: 0.75rem;
+      font-weight: 600;
+      color: #22543d;
+    }
+
+    .subtask-editor {
+      display: flex;
+      flex-direction: column;
+      gap: 0.375rem;
+    }
+
+    .subtask-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .subtask-row .form-input {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .subtask-empty,
+    .form-hint {
+      font-size: 0.8125rem;
+      color: #4a5568;
+    }
+
+    .form-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      font-size: 0.875rem;
+      color: #2d3748;
+    }
+
+    .form-input-num {
+      max-width: 6.5rem;
+    }
+
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-size: 0.875rem;
+      color: #2d3748;
+      cursor: pointer;
+    }
+
+    /* ===== 完成卡片保留期 ===== */
+    .card-retention {
+      font-size: 0.75rem;
+      padding: 0.25rem 0.5rem;
+      border-radius: 4px;
+      background: #e2e8f0;
+      color: #2d3748;
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0,0,0,0);
+      white-space: nowrap;
+      border-width: 0;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <h1>學生任務看板</h1>
+    
+    <div class="stats" role="group" aria-label="統計資訊">
+      <div class="stat-item">
+        <span class="stat-label">總計</span>
+        <span class="stat-value" id="stat-total">0</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">待辦</span>
+        <span class="stat-value" id="stat-todo">0</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">進行中</span>
+        <span class="stat-value" id="stat-inProgress">0</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">完成</span>
+        <span class="stat-value" id="stat-done">0</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-label">逾期</span>
+        <span class="stat-value overdue" id="stat-overdue">0</span>
+      </div>
+    </div>
+
+    <div class="workload" id="workloadBox" role="region" aria-label="本週負荷">
+      <div class="workload-head">
+        <span class="workload-title">本週負荷(未來 7 天)</span>
+        <span class="workload-value" id="workloadHours">0 分</span>
+      </div>
+      <div class="workload-detail" id="workloadDetail">尚無預估時數</div>
+      <div class="workload-warn" id="workloadWarn" hidden></div>
+    </div>
+
+    <div class="controls" role="region" aria-label="操作控制">
+      <input type="text" id="searchBox" class="search-box" placeholder="搜尋任務..." aria-label="搜尋任務">
+      
+      <select id="priorityFilter" aria-label="依優先順序篩選">
+        <option value="">所有優先順序</option>
+        <option value="high">高</option>
+        <option value="medium">中</option>
+        <option value="low">低</option>
+      </select>
+      
+      <select id="tagFilter" aria-label="依標籤篩選">
+        <option value="">所有標籤</option>
+      </select>
+
+      <select id="typeFilter" aria-label="依任務類型篩選">
+        <option value="">所有類型</option>
+      </select>
+
+      <label class="inline-field" for="wipLimitInput">
+        <span>進行中上限</span>
+        <input type="number" id="wipLimitInput" class="wip-input"
+               min="1" max="20" step="1" value="3"
+               aria-label="進行中任務上限" aria-describedby="wip-hint">
+      </label>
+      <span class="sr-only" id="wip-hint">超過此數量時,卡片無法移入「進行中」</span>
+      
+      <button class="btn btn-primary" id="addCardBtn" aria-label="新增卡片">+ 新增卡片</button>
+      <button class="btn btn-secondary" id="bulkAddBtn" aria-label="批量新增功課">批量新增</button>
+      <button class="btn btn-secondary" id="undoBtn" aria-label="復原上一步操作" disabled>復原</button>
+      <button class="btn btn-secondary" id="clearBtn" aria-label="清空所有資料">清空</button>
+    </div>
+
+    <div class="filter-summary" id="filterSummary" hidden>
+      篩選中:顯示 <strong id="filterCount">0</strong> / <span id="filterTotal">0</span> 張
+      <button type="button" class="link-btn" id="resetFilterBtn">清除篩選</button>
+    </div>
+
+    <section class="focus-panel" id="focusPanel" aria-labelledby="focusTitle">
+      <div class="focus-head">
+        <h2 class="focus-title" id="focusTitle">今日焦點</h2>
+        <span class="focus-sub">依逾期、期限與優先順序自動挑出最該先做的 3 項</span>
+      </div>
+      <ul class="focus-list" id="focusList"></ul>
+    </section>
+
+    <div class="keyboard-hint" role="note" aria-label="鍵盤操作提示">
+      提示:Tab 選取卡片、←/→ 移動欄位、Enter 編輯、Delete 刪除、Ctrl+Z 復原、卡片右上 ⋯ 有更多操作
+    </div>
+  </div>
+
+  <div id="liveRegion" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <div class="board" role="main" aria-label="任務看板">
+    <div class="column" role="region" aria-labelledby="col-title-todo" data-status="todo">
+      <div class="column-header">
+        <h2 class="column-title" id="col-title-todo">待辦</h2>
+        <span class="column-count" id="count-todo">0</span>
+      </div>
+      <div class="card-list" id="list-todo" data-status="todo" role="list" aria-label="待辦任務"></div>
+    </div>
+
+    <div class="column" role="region" aria-labelledby="col-title-inProgress" data-status="inProgress">
+      <div class="column-header">
+        <h2 class="column-title" id="col-title-inProgress">進行中</h2>
+        <span class="column-count" id="count-inProgress">0</span>
+      </div>
+      <div id="wip-warning" class="wip-limit-warning" role="alert">
+      </div>
+      <div class="card-list" id="list-inProgress" data-status="inProgress" role="list" aria-label="進行中任務"></div>
+    </div>
+
+    <div class="column" role="region" aria-labelledby="col-title-done" data-status="done">
+      <div class="column-header">
+        <h2 class="column-title" id="col-title-done">完成</h2>
+        <span class="column-count" id="count-done">0</span>
+      </div>
+      <div class="card-list" id="list-done" data-status="done" role="list" aria-label="已完成任務"></div>
+    </div>
+  </div>
+
+  <div class="modal" id="cardModal" role="dialog" aria-labelledby="modalTitle" aria-modal="true">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title" id="modalTitle">新增卡片</h2>
+        <button class="close-btn" id="closeModalBtn" aria-label="關閉對話框">&times;</button>
+      </div>
+      
+      <form id="cardForm">
+        <div class="form-group">
+          <label class="form-label" for="cardTitle">標題 <span aria-label="必填">*</span></label>
+          <input type="text" id="cardTitle" class="form-input" required aria-required="true">
+        </div>
+        
+        <div class="form-group">
+          <label class="form-label" for="cardDueDate">截止日期</label>
+          <input type="date" id="cardDueDate" class="form-input">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="cardType">類型</label>
+          <select id="cardType" class="form-input">
+            <option value="exam">📝 測驗溫習</option>
+            <option value="contest">🏆 比賽</option>
+            <option value="report">📄 報告</option>
+            <option value="homework">✏️ 功課</option>
+            <option value="other" selected>📌 其他</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="cardSubject">科目</label>
+          <input type="text" id="cardSubject" class="form-input" placeholder="例如: 數學">
+        </div>
+
+        <div class="form-group" id="registeredGroup" hidden>
+          <label class="check-row" for="cardRegistered">
+            <input type="checkbox" id="cardRegistered">
+            <span>我已報名這場比賽</span>
+          </label>
+          <div class="form-hint">只有已報名的比賽才會寫入看板;本應用程式不處理報名相關日期。</div>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="cardEstimateH">預估所需時間</label>
+          <div class="form-row">
+            <input type="number" id="cardEstimateH" class="form-input form-input-num"
+                   min="0" max="99" step="1" value="0" aria-label="預估所需小時">
+            <span>小時</span>
+            <input type="number" id="cardEstimateM" class="form-input form-input-num"
+                   min="0" max="59" step="5" value="0" aria-label="預估所需分鐘">
+            <span>分鐘</span>
+          </div>
+        </div>
+        
+        <div class="form-group">
+          <label class="form-label" for="cardPriority">優先順序</label>
+          <select id="cardPriority" class="form-input">
+            <option value="low">低</option>
+            <option value="medium" selected>中</option>
+            <option value="high">高</option>
+          </select>
+        </div>
+        
+        <div class="form-group">
+          <label class="form-label" for="cardTags">標籤(用逗號分隔)</label>
+          <input type="text" id="cardTags" class="form-input" placeholder="例如: 設計, 開發">
+        </div>
+        
+        <div class="form-group">
+          <label class="form-label" for="cardNotes">備註</label>
+          <textarea id="cardNotes" class="form-input"></textarea>
+        </div>
+        
+        <div class="form-group">
+          <span class="form-label" id="subtaskEditorLabel">分階段步驟</span>
+          <div class="subtask-editor" id="subtaskEditor" role="group" aria-labelledby="subtaskEditorLabel"></div>
+          <button type="button" class="btn btn-secondary" id="addSubtaskBtn">+ 新增步驟</button>
+        </div>
+
+        <input type="hidden" id="cardId">
+        
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">儲存</button>
+          <button type="button" class="btn btn-secondary" id="cancelModalBtn">取消</button>
+          <button type="button" class="btn btn-danger" id="deleteCardBtn" style="display:none;">刪除</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="modal" id="bulkModal" role="dialog" aria-labelledby="bulkModalTitle" aria-modal="true">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title" id="bulkModalTitle">批量新增</h2>
+        <button class="close-btn" id="closeBulkBtn" aria-label="關閉批量新增">&times;</button>
+      </div>
+
+      <form id="bulkForm">
+        <div class="form-group">
+          <label class="form-label" for="bulkText">一行一項(空白行會自動忽略)</label>
+          <textarea id="bulkText" class="form-input" rows="6"
+                    placeholder="數學課本練習 3.1&#10;英文作文初稿"></textarea>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="bulkType">類型</label>
+          <select id="bulkType" class="form-input">
+            <option value="homework" selected>✏️ 功課</option>
+            <option value="exam">📝 測驗溫習</option>
+            <option value="contest">🏆 比賽</option>
+            <option value="report">📄 報告</option>
+            <option value="other">📌 其他</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="bulkSubject">科目</label>
+          <input type="text" id="bulkSubject" class="form-input" placeholder="例如: 數學">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="bulkDueDate">共同截止日期</label>
+          <input type="date" id="bulkDueDate" class="form-input">
+        </div>
+
+        <div class="form-group" id="bulkRegisteredGroup" hidden>
+          <label class="check-row" for="bulkRegistered">
+            <input type="checkbox" id="bulkRegistered">
+            <span>這批比賽我都已報名</span>
+          </label>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">新增</button>
+          <button type="button" class="btn btn-secondary" id="cancelBulkBtn">取消</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // ==================== 狀態管理 ====================
+    const APP_STATE = {
+      cards: [],
+      wipLimit: 3,
+      history: [],
+      currentHistoryIndex: -1,
+      filters: {
+        search: '',
+        priority: '',
+        tag: '',
+        type: ''
+      },
+      selectedCardId: null
+    };
+
+    const STATUS_ORDER = ['todo', 'inProgress', 'done'];
+    const STORAGE_KEY = 'weeklyTaskBoard';
+    const MAX_HISTORY = 10;
+    // 歷史保存的狀態數量上限:可回溯步數 = MAX_HISTORY
+    const HISTORY_CAPACITY = MAX_HISTORY + 1;
+
+    const STATUS_LABELS = { todo: '待辦', inProgress: '進行中', done: '完成' };
+    const PRIORITY_LABELS = { high: '高', medium: '中', low: '低' };
+
+    // 學生情境的五種事項類型。徽章同時輸出圖示與文字,不單靠顏色辨識。
+    const TASK_TYPES = {
+      exam: { label: '測驗溫習', icon: '📝' },
+      contest: { label: '比賽', icon: '🏆' },
+      report: { label: '報告', icon: '📄' },
+      homework: { label: '功課', icon: '✏️' },
+      other: { label: '其他', icon: '📌' }
+    };
+    const TYPE_ORDER = ['exam', 'contest', 'report', 'homework', 'other'];
+    const TYPE_FALLBACK = 'other';
+    // 批量新增一次最多幾項:避免誤貼整份文件
+    const MAX_BULK_LINES = 50;
+    // 本週負荷的統計視窗(天數)與「偏重」門檻(分鐘)
+    const WORKLOAD_WEEK_DAYS = 7;
+    const WORKLOAD_WARN_MIN = 20 * 60;
+    const FOCUS_LIMIT = 3;
+
+    // 完成卡片保留期:進入「完成」滿 15 天後自動移除
+    const RETENTION_DONE_DAYS = 15;
+    const RETENTION_DONE_MS = RETENTION_DONE_DAYS * 86400000;
+    // 頁面長時間開啟時,每分鐘檢查一次是否有卡片到期
+    const PURGE_INTERVAL_MS = 60 * 1000;
+
+    // 舊版四欄看板曾使用 'review'(待確認)狀態。該欄已移除,
+    // 載入時把這類卡片併回「待辦」,避免卡片憑空消失。
+    const LEGACY_STATUS_MAP = { review: 'todo' };
+
+    // 舊資料遷移筆數(僅用於載入後提示一次)
+    let migratedCount = 0;
+    // 載入時被略過的「未報名比賽」筆數:不寫入看板,但要讓使用者知道資料還在
+    let skippedUnregisteredCount = 0;
+    // 載入時自動清除的張數,供啟動播報使用
+    let retentionPurgedAtLoad = 0;
+
+    // ==================== 工具函數 ====================
+    function generateId() {
+      return `card-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+    }
+
+    // 以「使用者當地日期」產生 YYYY-MM-DD。
+    // 不能用 toISOString():那是 UTC 日期,在 UTC+8 的凌晨 0-8 點會算成前一天,
+    // 導致「今天到期」被誤判為逾期。
+    function getTodayDate() {
+      const now = new Date();
+      const y = now.getFullYear();
+      const m = String(now.getMonth() + 1).padStart(2, '0');
+      const d = String(now.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function isOverdue(dueDate) {
+      if (!dueDate) return false;
+      return dueDate < getTodayDate();
+    }
+
+    function isToday(dueDate) {
+      if (!dueDate) return false;
+      return dueDate === getTodayDate();
+    }
+
+
+    // ---------- 學生情境工具 ----------
+
+    // 以「本地日期」計算相差天數。今天為 0,明天為 1,逾期為負數。
+    function daysUntil(dueDate) {
+      if (!dueDate) return null;
+      const today = new Date(getTodayDate() + 'T00:00:00');
+      const target = new Date(dueDate + 'T00:00:00');
+      if (isNaN(today.getTime()) || isNaN(target.getTime())) return null;
+      return Math.round((target.getTime() - today.getTime()) / 86400000);
+    }
+
+    // 「今天」「明天」「剩 3 天」「已逾期 2 天」
+    function formatDueRelative(dueDate) {
+      const days = daysUntil(dueDate);
+      if (days === null) return '';
+      if (days < 0) return '已逾期 ' + Math.abs(days) + ' 天';
+      if (days === 0) return '今天';
+      if (days === 1) return '明天';
+      return '剩 ' + days + ' 天';
+    }
+
+    // 以本地日期位移產生 YYYY-MM-DD(範例資料用)
+    function dateOffset(days) {
+      const d = new Date();
+      d.setDate(d.getDate() + days);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return y + '-' + m + '-' + day;
+    }
+
+    function normalizeType(type) {
+      return TASK_TYPES[type] ? type : TYPE_FALLBACK;
+    }
+
+    // 預估時數以「分鐘」儲存,0 代表未估;上限 200 小時避免誤輸入
+    function normalizeEstimate(value) {
+      const num = Number(value);
+      if (!isFinite(num) || num <= 0) return 0;
+      return Math.min(200 * 60, Math.round(num));
+    }
+
+    // 分鐘 → 「1 小時 30 分」,只在顯示時轉換
+    function formatMinutes(minutes) {
+      const value = normalizeEstimate(minutes);
+      if (value <= 0) return '0 分';
+      const h = Math.floor(value / 60);
+      const m = value % 60;
+      if (h && m) return h + ' 小時 ' + m + ' 分';
+      if (h) return h + ' 小時';
+      return m + ' 分';
+    }
+
+    // 子任務一律正規化:沒有 id 就補一個,沒有標題的丟棄
+    function normalizeSubtasks(raw) {
+      if (!Array.isArray(raw)) return [];
+      const out = [];
+      raw.forEach((item, index) => {
+        if (!item || typeof item !== 'object') return;
+        const title = typeof item.title === 'string' ? item.title.trim() : '';
+        if (!title) return;
+        out.push({
+          id: (typeof item.id === 'string' && item.id)
+            ? item.id
+            : 'sub-' + index + '-' + Math.random().toString(36).substr(2, 6),
+          title: title,
+          done: item.done === true
+        });
+      });
+      return out;
+    }
+
+    // 「比賽只在已報名後才寫入」這條規則集中在這裡,不散落在各處 UI 判斷。
+    // 非比賽類型一律視為已報名(此欄位對它們沒有意義)。
+    function isContestRegistered(card) {
+      if (!card || normalizeType(card.type) !== 'contest') return true;
+      return card.registered === true;
+    }
+
+    function canAddAsContest(registered) {
+      return registered === true;
+    }
+
+    function saveState() {
+      try {
+        const data = {
+          cards: APP_STATE.cards,
+          wipLimit: APP_STATE.wipLimit,
+          // 標記看板已完成初始化:即使之後清空成 0 張,重新整理也不該再塞回範例資料
+          initialized: true,
+          version: 2
+        };
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      } catch (e) {
+        console.error('儲存失敗:', e);
+        alert('資料儲存失敗,請確認瀏覽器儲存空間');
+      }
+    }
+
+    function loadState() {
+      let raw;
+      try {
+        raw = localStorage.getItem(STORAGE_KEY);
+      } catch (e) {
+        console.error('讀取資料失敗:', e);
+        alert('無法存取瀏覽器儲存空間: ' + e.message + '\n\n本次變更將不會被保存');
+        return false;
+      }
+
+      // 從未存過任何資料 → 交由呼叫端載入範例資料
+      if (raw === null) {
+        return false;
+      }
+
+      try {
+        const parsed = JSON.parse(raw);
+
+        // 驗證資料格式
+        if (!parsed || !Array.isArray(parsed.cards)) {
+          throw new Error('cards 欄位格式錯誤(應為陣列)');
+        }
+
+        // 逐張驗證,並就地補齊缺漏的可選欄位
+        const unregisteredContests = [];
+        parsed.cards.forEach((card, index) => {
+          if (!card || typeof card !== 'object') {
+            throw new Error('第 ' + (index + 1) + ' 張卡片格式錯誤(應為物件)');
+          }
+          if (!card.id || !card.title || !card.status) {
+            throw new Error('第 ' + (index + 1) + ' 張卡片資料不完整(缺少 id/title/status)');
+          }
+          if (!Array.isArray(card.tags)) {
+            card.tags = [];
+          }
+          if (typeof card.notes !== 'string') {
+            card.notes = '';
+          }
+          if (typeof card.dueDate !== 'string') {
+            card.dueDate = '';
+          }
+          if (card.priority !== 'high' && card.priority !== 'medium' && card.priority !== 'low') {
+            card.priority = 'medium';
+          }
+
+          // 學生情境的新欄位:舊資料一律補預設值,不能因為缺欄位就崩潰
+          card.type = normalizeType(card.type);
+          if (typeof card.subject !== 'string') {
+            card.subject = '';
+          }
+          card.estimateMin = normalizeEstimate(card.estimateMin);
+          // 舊資料的比賽卡片沒有報名欄位 → 視為已報名,避免既有卡片消失。
+          // 這裡刻意不回填任何報名相關日期,本應用程式完全不處理報名時程。
+          if (typeof card.registered !== 'boolean') {
+            card.registered = card.type === 'contest';
+          }
+          card.subtasks = normalizeSubtasks(card.subtasks);
+
+          // 未報名的比賽不得寫入看板:即使資料裡明確存著 registered:false,
+          // 也不能讓它繞過新增時的規則重新出現在畫面上。先標記,迴圈結束後統一剔除並備份。
+          if (!isContestRegistered(card)) {
+            unregisteredContests.push(card);
+          }
+
+          // 已移除的狀態(待確認)→ 併回替代欄位,不讓卡片消失
+          if (LEGACY_STATUS_MAP[card.status]) {
+            card.status = LEGACY_STATUS_MAP[card.status];
+            migratedCount++;
+          }
+          if (STATUS_ORDER.indexOf(card.status) === -1) {
+            throw new Error('第 ' + (index + 1) + ' 張卡片的狀態「' + card.status + '」無法辨識');
+          }
+
+          // 完成時間:舊資料沒有這個欄位時,以 updatedAt 回填。
+          // 若直接補成「現在」,所有既有的完成卡片都會被當成剛完成而躲過清除;
+          // 若補成 0,又會一載入就全部被刪掉。用 updatedAt 最接近事實。
+          if (card.status === 'done') {
+            if (typeof card.completedAt !== 'number') {
+              card.completedAt =
+                typeof card.updatedAt === 'number' ? card.updatedAt : Date.now();
+            }
+          } else {
+            card.completedAt = null;
+          }
+        });
+
+        // 剔除未報名的比賽卡片;原始資料另存備份,不靜默刪掉使用者的內容
+        if (unregisteredContests.length > 0) {
+          parsed.cards = parsed.cards.filter(card => unregisteredContests.indexOf(card) === -1);
+          skippedUnregisteredCount = unregisteredContests.length;
+          try {
+            localStorage.setItem(
+              STORAGE_KEY + '-skipped-unregistered',
+              JSON.stringify(unregisteredContests)
+            );
+          } catch (_) { /* 備份失敗不影響主流程 */ }
+        }
+
+        APP_STATE.cards = parsed.cards;
+        APP_STATE.wipLimit = (typeof parsed.wipLimit === 'number' && parsed.wipLimit > 0)
+          ? parsed.wipLimit
+          : 3;
+        return true;
+
+      } catch (e) {
+        console.error('讀取資料失敗:', e);
+        // 保留壞資料,避免使用者一按確認就永久遺失
+        try {
+          localStorage.setItem(STORAGE_KEY + '-corrupt-backup', raw);
+        } catch (_) { /* 備份失敗不影響主流程 */ }
+        alert('讀取儲存資料時發生錯誤: ' + e.message +
+              '\n\n原始資料已備份,將載入範例資料。');
+        return false;
+      }
+    }
+
+    function loadExampleData() {
+      // 範例資料就是學生真正會遇到的事:四類事項各至少一張,
+      // 報告與比賽帶分階段子任務,並且都有預估時數。
+      APP_STATE.cards = [
+        {
+          id: generateId(),
+          title: '數學測驗溫習(第 5 章)',
+          dueDate: dateOffset(2),
+          priority: 'high',
+          tags: ['測驗', '溫習'],
+          notes: '先重做課本例題,再複習錯題本',
+          type: 'exam',
+          subject: '數學',
+          estimateMin: 90,
+          registered: false,
+          subtasks: [
+            { id: 'sub-exam-1', title: '重做課本第 5 章例題', done: false },
+            { id: 'sub-exam-2', title: '複習錯題本', done: false },
+            { id: 'sub-exam-3', title: '做一份模擬卷', done: false }
+          ],
+          status: 'todo',
+          createdAt: Date.now(),
+          updatedAt: Date.now()
+        },
+        {
+          id: generateId(),
+          title: '校際編程比賽決賽(提交作品)',
+          dueDate: dateOffset(10),
+          priority: 'high',
+          tags: ['比賽'],
+          notes: '已報名,決賽當天要提交可執行的成品',
+          type: 'contest',
+          subject: '電腦',
+          estimateMin: 240,
+          // 範例中的比賽一律是「已報名」,才符合寫入看板的規則
+          registered: true,
+          subtasks: [
+            { id: 'sub-contest-1', title: '完成題目練習', done: true },
+            { id: 'sub-contest-2', title: '整理程式碼與說明文件', done: false },
+            { id: 'sub-contest-3', title: '準備當天演示', done: false }
+          ],
+          status: 'inProgress',
+          createdAt: Date.now(),
+          updatedAt: Date.now()
+        },
+        {
+          id: generateId(),
+          title: '通識科專題報告',
+          dueDate: dateOffset(5),
+          priority: 'medium',
+          tags: ['報告'],
+          notes: '主題:城市固體廢物處理',
+          type: 'report',
+          subject: '通識',
+          estimateMin: 300,
+          registered: false,
+          subtasks: [
+            { id: 'sub-report-1', title: '找資料與整理來源', done: true },
+            { id: 'sub-report-2', title: '寫出大綱', done: true },
+            { id: 'sub-report-3', title: '完成初稿', done: false },
+            { id: 'sub-report-4', title: '校對與排版', done: false }
+          ],
+          status: 'inProgress',
+          createdAt: Date.now(),
+          updatedAt: Date.now()
+        },
+        {
+          id: generateId(),
+          title: '英文作文初稿',
+          dueDate: getTodayDate(),
+          priority: 'medium',
+          tags: ['功課'],
+          notes: '題目:My Future Career,至少 300 字',
+          type: 'homework',
+          subject: '英文',
+          estimateMin: 45,
+          registered: false,
+          subtasks: [],
+          status: 'todo',
+          createdAt: Date.now(),
+          updatedAt: Date.now()
+        },
+        {
+          id: generateId(),
+          title: '物理習題 4.2',
+          dueDate: dateOffset(1),
+          priority: 'low',
+          tags: ['功課'],
+          notes: '',
+          type: 'homework',
+          subject: '物理',
+          estimateMin: 40,
+          registered: false,
+          subtasks: [],
+          status: 'done',
+          createdAt: Date.now(),
+          updatedAt: Date.now()
+        }
+      ];
+      saveState();
+    }
+
+    // ==================== 歷史(復原) ====================
+    // 歷史以「每次變更後的完整狀態快照」保存,currentHistoryIndex 永遠指向目前畫面
+    // 所對應的快照。這樣復原之後,畫面、欄位計數與統計數字必然一致。
+    function snapshotCards() {
+      return JSON.parse(JSON.stringify(APP_STATE.cards));
+    }
+
+    function resetHistory() {
+      APP_STATE.history = [snapshotCards()];
+      APP_STATE.currentHistoryIndex = 0;
+      updateUndoButton();
+    }
+
+    // 套用一次變更 → 存檔 → 重繪 → 記錄歷史
+    function commitChange(mutator) {
+      mutator();
+
+      APP_STATE.history = APP_STATE.history.slice(0, APP_STATE.currentHistoryIndex + 1);
+      APP_STATE.history.push(snapshotCards());
+      while (APP_STATE.history.length > HISTORY_CAPACITY) {
+        APP_STATE.history.shift();
+      }
+      APP_STATE.currentHistoryIndex = APP_STATE.history.length - 1;
+
+      saveState();
+      render();
+      updateUndoButton();
+    }
+
+    function undo() {
+      if (APP_STATE.currentHistoryIndex <= 0) {
+        return false;
+      }
+
+      APP_STATE.currentHistoryIndex--;
+      APP_STATE.cards = JSON.parse(
+        JSON.stringify(APP_STATE.history[APP_STATE.currentHistoryIndex])
+      );
+
+      // 快照裡可能含著「已完成超過 15 天」的卡片(它們是在更早之前完成的),
+      // 復原後仍然不能讓它們出現在畫面上。
+      const expiredIds = getExpiredDoneCards().map(card => card.id);
+      if (expiredIds.length > 0) {
+        APP_STATE.cards = APP_STATE.cards.filter(
+          card => expiredIds.indexOf(card.id) === -1
+        );
+      }
+
+      saveState();
+      render();
+      updateUndoButton();
+      announce('已復原上一步操作');
+      return true;
+    }
+
+    function updateUndoButton() {
+      const undoBtn = document.getElementById('undoBtn');
+      if (undoBtn) {
+        undoBtn.disabled = APP_STATE.currentHistoryIndex <= 0;
+      }
+    }
+
+    // ==================== 卡片操作 ====================
+    function createCard(data) {
+      const type = normalizeType(data.type);
+      const registered = data.registered === true;
+
+      // 比賽必須已報名才寫入看板:未報名時連卡片都不產生
+      if (type === 'contest' && !canAddAsContest(registered)) {
+        announce('這場比賽還沒有報名,不會寫入看板');
+        return false;
+      }
+
+      commitChange(() => {
+        APP_STATE.cards.push({
+          id: generateId(),
+          title: data.title,
+          dueDate: data.dueDate || '',
+          priority: data.priority || 'medium',
+          tags: data.tags || [],
+          notes: data.notes || '',
+          type: type,
+          subject: data.subject || '',
+          estimateMin: normalizeEstimate(data.estimateMin),
+          registered: type === 'contest' ? registered : false,
+          subtasks: normalizeSubtasks(data.subtasks),
+          // 新卡片一律從「待辦」開始,所以還沒有完成時間
+          completedAt: null,
+          status: 'todo',
+          createdAt: Date.now(),
+          updatedAt: Date.now()
+        });
+      });
+      announce('已新增卡片:' + data.title);
+      return true;
+    }
+
+    function updateCard(id, data) {
+      const card = APP_STATE.cards.find(c => c.id === id);
+      if (!card) return false;
+
+      const nextType = normalizeType(data.type);
+      const nextRegistered = data.registered === true;
+
+      // 改成比賽類型時同樣要求已報名;未報名的比賽不留在看板
+      if (nextType === 'contest' && !canAddAsContest(nextRegistered)) {
+        announce('未報名的比賽不會留在看板;若已不打算參加,請直接刪除這張卡片');
+        return false;
+      }
+
+      const nextSubtasks = normalizeSubtasks(data.subtasks);
+
+      // 內容沒有任何變化時,不浪費一格復原歷史
+      const unchanged =
+        card.title === data.title &&
+        card.dueDate === (data.dueDate || '') &&
+        card.priority === data.priority &&
+        card.notes === (data.notes || '') &&
+        (card.tags || []).join(',') === (data.tags || []).join(',') &&
+        normalizeType(card.type) === nextType &&
+        (card.subject || '') === (data.subject || '') &&
+        normalizeEstimate(card.estimateMin) === normalizeEstimate(data.estimateMin) &&
+        (card.registered === true) === nextRegistered &&
+        JSON.stringify(card.subtasks || []) === JSON.stringify(nextSubtasks);
+      if (unchanged) return true;
+
+      commitChange(() => {
+        const target = APP_STATE.cards.find(c => c.id === id);
+        target.title = data.title;
+        target.dueDate = data.dueDate || '';
+        target.priority = data.priority;
+        target.tags = data.tags || [];
+        target.notes = data.notes || '';
+        target.type = nextType;
+        target.subject = data.subject || '';
+        target.estimateMin = normalizeEstimate(data.estimateMin);
+        target.registered = nextType === 'contest' ? nextRegistered : false;
+        target.subtasks = nextSubtasks;
+        target.updatedAt = Date.now();
+      });
+      announce('已更新卡片:' + data.title);
+      return true;
+    }
+
+    function deleteCard(id) {
+      const card = APP_STATE.cards.find(c => c.id === id);
+      if (!card) return false;
+
+      const title = card.title;
+      if (APP_STATE.selectedCardId === id) {
+        APP_STATE.selectedCardId = null;
+      }
+
+      commitChange(() => {
+        APP_STATE.cards = APP_STATE.cards.filter(c => c.id !== id);
+      });
+      announce('已刪除卡片:' + title + ',可按復原救回');
+      return true;
+    }
+
+    // ==================== 卡片「更多」選單 ====================
+    // 同時只允許一個選單展開;選單是卡片內的 DOM,重繪後自然回到收合狀態。
+    let openMenuCardId = null;
+
+    function closeAllCardMenus() {
+      document.querySelectorAll('.card-menu').forEach(menu => {
+        menu.hidden = true;
+      });
+      // 收合後把提升過的層級還原,不讓卡片一直浮在別人身上
+      document.querySelectorAll('.card.menu-open').forEach(cardEl => {
+        cardEl.classList.remove('menu-open');
+      });
+      document.querySelectorAll('.card-menu-btn').forEach(btn => {
+        btn.setAttribute('aria-expanded', 'false');
+      });
+      openMenuCardId = null;
+    }
+
+    function toggleCardMenu(cardEl) {
+      if (!cardEl) return;
+      const cardId = cardEl.dataset.cardId;
+      const wasOpen = openMenuCardId === cardId;
+
+      closeAllCardMenus();
+      if (wasOpen) return;
+
+      const menu = cardEl.querySelector('.card-menu');
+      const btn = cardEl.querySelector('.card-menu-btn');
+      if (!menu || !btn) return;
+
+      menu.hidden = false;
+      btn.setAttribute('aria-expanded', 'true');
+      openMenuCardId = cardId;
+
+      // 提升卡片本身的層級,選單才蓋得過下方卡片(只調選單的 z-index 無效)
+      cardEl.classList.add('menu-open');
+
+      // 空間不足時改向上展開:手機上卡片常落在視窗底部,
+      // 一律往下開會讓選單超出可視範圍(實測 375x667 時底部超出 186px)。
+      menu.classList.remove('card-menu-up');
+      const rect = menu.getBoundingClientRect();
+      if (rect.bottom > window.innerHeight && rect.top > window.innerHeight - rect.bottom) {
+        menu.classList.add('card-menu-up');
+        const flipped = menu.getBoundingClientRect();
+        // 向上展開仍然放不下時(極矮的視窗), 退回原本的向下展開
+        if (flipped.top < 0) menu.classList.remove('card-menu-up');
+      }
+    }
+
+    function focusableMenuItems(cardEl) {
+      if (!cardEl) return [];
+      return Array.prototype.slice.call(
+        cardEl.querySelectorAll('.card-menu-item:not([disabled])')
+      );
+    }
+
+    function setPriority(cardId, priority) {
+      const card = APP_STATE.cards.find(c => c.id === cardId);
+      if (!card) return false;
+      if (!PRIORITY_LABELS[priority]) return false;
+      // 已經是該優先順序:不佔用一格復原歷史
+      if (card.priority === priority) return true;
+
+      const title = card.title;
+      commitChange(() => {
+        const target = APP_STATE.cards.find(c => c.id === cardId);
+        target.priority = priority;
+        target.updatedAt = Date.now();
+      });
+      announce('「' + title + '」優先順序已設為「' + PRIORITY_LABELS[priority] + '」');
+      return true;
+    }
+
+    function duplicateCard(cardId) {
+      const source = APP_STATE.cards.find(c => c.id === cardId);
+      if (!source) return false;
+
+      // 複製也不能成為繞道:來源若是未報名的比賽,一樣不得產生新卡片
+      if (!isContestRegistered(source)) {
+        announce('這張比賽卡片標記為未報名,無法複製;請先編輯並確認已報名');
+        return false;
+      }
+
+      // 複製到「進行中」同樣受 WIP 上限約束,不能藉此繞過限制
+      if (source.status === 'inProgress') {
+        const inProgressCount =
+          APP_STATE.cards.filter(c => c.status === 'inProgress').length;
+        if (inProgressCount >= APP_STATE.wipLimit) {
+          showWipWarning();
+          announce('無法複製:「進行中」已達上限 ' + APP_STATE.wipLimit + ' 張');
+          return false;
+        }
+      }
+
+      const newId = generateId();
+      const title = source.title;
+      commitChange(() => {
+        const index = APP_STATE.cards.findIndex(c => c.id === cardId);
+        const copy = {
+          id: newId,
+          title: source.title,
+          dueDate: source.dueDate || '',
+          priority: source.priority,
+          tags: (source.tags || []).slice(),
+          notes: source.notes || '',
+          type: normalizeType(source.type),
+          subject: source.subject || '',
+          estimateMin: normalizeEstimate(source.estimateMin),
+          registered: source.registered === true,
+          // 子任務要深拷貝並換新 id,否則勾選副本會連動到原卡片
+          subtasks: (source.subtasks || []).map(sub => ({
+            id: 'sub-' + Math.random().toString(36).substr(2, 9),
+            title: sub.title,
+            done: sub.done === true
+          })),
+          // 副本是「現在」才完成的,不能沿用來源的完成時間
+          completedAt: source.status === 'done' ? Date.now() : null,
+          status: source.status,
+          createdAt: Date.now(),
+          updatedAt: Date.now()
+        };
+        APP_STATE.cards.splice(index + 1, 0, copy);
+      });
+      announce('已複製卡片:' + title);
+      return newId;
+    }
+
+    function runCardMenuAction(cardId, action) {
+      const card = APP_STATE.cards.find(c => c.id === cardId);
+      if (!card) {
+        closeAllCardMenus();
+        return;
+      }
+
+      const parts = String(action || '').split(':');
+      const verb = parts[0];
+      const arg = parts[1];
+
+      closeAllCardMenus();
+
+      if (verb === 'edit') {
+        openEditModal(cardId);
+        return;
+      }
+      if (verb === 'move') {
+        if (moveCard(cardId, arg)) focusCard(cardId);
+        return;
+      }
+      if (verb === 'priority') {
+        setPriority(cardId, arg);
+        focusCard(cardId);
+        return;
+      }
+      if (verb === 'duplicate') {
+        const newId = duplicateCard(cardId);
+        if (newId) focusCard(newId);
+        return;
+      }
+      if (verb === 'delete') {
+        if (confirm('確定要刪除「' + card.title + '」嗎?')) {
+          deleteCard(cardId);
+        }
+        return;
+      }
+    }
+
+    function moveCard(cardId, newStatus) {
+      const card = APP_STATE.cards.find(c => c.id === cardId);
+      if (!card) return false;
+      if (STATUS_ORDER.indexOf(newStatus) === -1) return false;
+
+      // 已經在該欄位:不記錄歷史、不重繪
+      if (card.status === newStatus) return true;
+
+      // WIP 上限檢查
+      if (newStatus === 'inProgress') {
+        const inProgressCount = APP_STATE.cards.filter(c => c.status === 'inProgress').length;
+        if (inProgressCount >= APP_STATE.wipLimit) {
+          showWipWarning();
+          announce('無法移入「進行中」:已達上限 ' + APP_STATE.wipLimit + ' 張');
+          return false;
+        }
+      }
+
+      const title = card.title;
+      commitChange(() => {
+        const target = APP_STATE.cards.find(c => c.id === cardId);
+        target.status = newStatus;
+        // 進入完成才開始計算保留期;移出完成就清掉,避免下次完成時沿用舊時間
+        target.completedAt = newStatus === 'done' ? Date.now() : null;
+        target.updatedAt = Date.now();
+      });
+      announce('「' + title + '」已移至「' + STATUS_LABELS[newStatus] + '」');
+      return true;
+    }
+
+    function showWipWarning() {
+      const warning = document.getElementById('wip-warning');
+      if (!warning) return;
+
+      warning.textContent =
+        '進行中任務已達上限(' + APP_STATE.wipLimit + ' 張),請先完成或移出其他卡片';
+      warning.classList.add('active');
+
+      clearTimeout(showWipWarning.timer);
+      showWipWarning.timer = setTimeout(() => {
+        warning.classList.remove('active');
+      }, 4000);
+    }
+
+    // ==================== 渲染 ====================
+    function filtersActive() {
+      return Boolean(
+        APP_STATE.filters.search ||
+        APP_STATE.filters.priority ||
+        APP_STATE.filters.tag ||
+        APP_STATE.filters.type
+      );
+    }
+
+    function getFilteredCards() {
+      let filtered = APP_STATE.cards;
+
+      if (APP_STATE.filters.search) {
+        const search = APP_STATE.filters.search.toLowerCase();
+        filtered = filtered.filter(card =>
+          String(card.title || '').toLowerCase().includes(search) ||
+          String(card.notes || '').toLowerCase().includes(search) ||
+          String(card.subject || '').toLowerCase().includes(search) ||
+          (card.tags || []).some(tag => String(tag).toLowerCase().includes(search))
+        );
+      }
+
+      if (APP_STATE.filters.type) {
+        filtered = filtered.filter(
+          card => normalizeType(card.type) === APP_STATE.filters.type
+        );
+      }
+
+      if (APP_STATE.filters.priority) {
+        filtered = filtered.filter(card => card.priority === APP_STATE.filters.priority);
+      }
+
+      if (APP_STATE.filters.tag) {
+        filtered = filtered.filter(card => (card.tags || []).includes(APP_STATE.filters.tag));
+      }
+
+      return filtered;
+    }
+
+    // 若目前篩選的標籤已經不存在(例如最後一張帶該標籤的卡片被刪除),
+    // 篩選會讓看板永遠空白 → 自動解除。
+    function pruneStaleFilters() {
+      if (!APP_STATE.filters.tag) return;
+
+      const stillExists = APP_STATE.cards.some(
+        card => (card.tags || []).includes(APP_STATE.filters.tag)
+      );
+      if (!stillExists) {
+        APP_STATE.filters.tag = '';
+        const select = document.getElementById('tagFilter');
+        if (select) select.value = '';
+      }
+    }
+
+    function renderCard(card) {
+      const div = document.createElement('div');
+      div.className = 'card';
+      div.draggable = true;
+      div.tabIndex = 0;
+      div.dataset.cardId = card.id;
+      div.setAttribute('role', 'listitem');
+
+      const priorityText = PRIORITY_LABELS[card.priority] || '中';
+
+      if (APP_STATE.selectedCardId === card.id) {
+        div.classList.add('selected');
+      }
+
+      let dueDateHtml = '';
+      let dueLabel = '';
+      if (card.dueDate) {
+        const overdue = isOverdue(card.dueDate);
+        const today = isToday(card.dueDate);
+        const dateClass = overdue ? 'overdue' : today ? 'today' : 'upcoming';
+        // 不只靠顏色:逾期與今天到期都另有圖示與文字
+        const icon = overdue ? '⚠' : today ? '⏰' : '📅';
+        const suffix = overdue ? ' (已逾期)' : today ? ' (今天到期)' : '';
+        dueLabel = overdue ? '已逾期 ' : today ? '今天到期 ' : '到期日 ';
+        dueDateHtml =
+          '<span class="card-due ' + dateClass + '">' +
+            icon + ' ' + escapeHtml(card.dueDate) + escapeHtml(suffix) +
+          '</span>';
+      }
+
+      let notesHtml = '';
+      if (card.notes) {
+        notesHtml = '<div class="card-notes">' + escapeHtml(card.notes) + '</div>';
+      }
+
+      // ---- 學生情境:類型徽章(圖示 + 文字)、科目、相對期限、預估時間 ----
+      const cardType = normalizeType(card.type);
+      const typeInfo = TASK_TYPES[cardType];
+      const typeBadgeHtml =
+        '<span class="type-badge type-' + cardType + '">' +
+          '<span aria-hidden="true">' + typeInfo.icon + '</span>' +
+          escapeHtml(typeInfo.label) +
+        '</span>';
+
+      const subjectHtml = card.subject
+        ? '<span class="card-subject">' + escapeHtml(card.subject) + '</span>'
+        : '';
+
+      let countdownText = '';
+      let countdownHtml = '';
+      if (card.dueDate) {
+        const days = daysUntil(card.dueDate);
+        if (days !== null) {
+          countdownText = formatDueRelative(card.dueDate);
+          const countdownClass = days < 0 ? 'overdue' : days <= 2 ? 'soon' : '';
+          countdownHtml =
+            '<span class="card-countdown' + (countdownClass ? ' ' + countdownClass : '') + '">' +
+              escapeHtml(countdownText) +
+            '</span>';
+        }
+      }
+
+      const estimateHtml = card.estimateMin > 0
+        ? '<span class="card-estimate">預估 ' + escapeHtml(formatMinutes(card.estimateMin)) + '</span>'
+        : '';
+
+      // 完成卡片告訴使用者「還剩幾天就會消失」,不要讓它默默被清掉
+      let retentionHtml = '';
+      const retentionText = formatRetention(card);
+      if (retentionText) {
+        retentionHtml = '<span class="card-retention">' +
+          escapeHtml(retentionText) + '</span>';
+      }
+
+      // ---- 分階段子任務:進度條 + 可勾選清單 ----
+      let subtasksHtml = '';
+      const subtasks = card.subtasks || [];
+      if (subtasks.length) {
+        const total = subtasks.length;
+        const doneCount = subtasks.filter(sub => sub.done).length;
+        const percent = Math.round((doneCount / total) * 100);
+        const rows = subtasks.map(sub => {
+          const inputId = 'subtask-' + card.id + '-' + sub.id;
+          return '<li>' +
+            '<label class="subtask-item' + (sub.done ? ' subtask-done' : '') + '"' +
+              ' for="' + escapeHtml(inputId) + '">' +
+              '<input type="checkbox" id="' + escapeHtml(inputId) + '"' +
+                ' data-subtask-id="' + escapeHtml(sub.id) + '"' +
+                (sub.done ? ' checked' : '') +
+                ' aria-label="' + escapeHtml(sub.title) + '">' +
+              '<span class="subtask-item-label">' + escapeHtml(sub.title) + '</span>' +
+            '</label>' +
+          '</li>';
+        }).join('');
+
+        subtasksHtml =
+          '<div class="card-subtasks">' +
+            '<div class="subtask-summary">' +
+              '<span>' + doneCount + ' / ' + total + '</span>' +
+              '<span class="subtask-bar" role="progressbar" aria-valuemin="0"' +
+                ' aria-valuemax="' + total + '" aria-valuenow="' + doneCount + '"' +
+                ' aria-label="步驟進度 ' + doneCount + ' / ' + total + '">' +
+                '<span class="subtask-bar-fill" style="width:' + percent + '%"></span>' +
+              '</span>' +
+            '</div>' +
+            '<ul class="subtask-list">' + rows + '</ul>' +
+            (doneCount === total
+              ? '<div class="subtask-all-done">✓ 所有步驟已完成</div>'
+              : '') +
+          '</div>';
+      }
+
+      // 「更多」選單:把次要操作收進選單,卡片表面只留一個 ⋯ 按鈕。
+      // 目前狀態/目前優先順序會在選單中停用,避免產生無效操作。
+      const menuItems = [
+        '<button type="button" class="card-menu-item" role="menuitem" data-action="edit">編輯</button>'
+      ];
+
+      STATUS_ORDER.forEach(st => {
+        const isCurrent = st === card.status;
+        menuItems.push(
+          '<button type="button" class="card-menu-item" role="menuitem" ' +
+            'data-action="move:' + st + '"' +
+            (isCurrent ? ' disabled aria-disabled="true"' : '') + '>' +
+            '移到「' + STATUS_LABELS[st] + '」' + (isCurrent ? '(目前)' : '') +
+          '</button>'
+        );
+      });
+
+      ['high', 'medium', 'low'].forEach(pr => {
+        const isCurrent = pr === card.priority;
+        menuItems.push(
+          '<button type="button" class="card-menu-item" role="menuitem" ' +
+            'data-action="priority:' + pr + '"' +
+            (isCurrent ? ' disabled aria-disabled="true"' : '') + '>' +
+            '優先順序:' + PRIORITY_LABELS[pr] + (isCurrent ? '(目前)' : '') +
+          '</button>'
+        );
+      });
+
+      menuItems.push(
+        '<button type="button" class="card-menu-item" role="menuitem" data-action="duplicate">複製卡片</button>'
+      );
+      menuItems.push(
+        '<button type="button" class="card-menu-item card-menu-danger" role="menuitem" data-action="delete">刪除</button>'
+      );
+
+      div.innerHTML =
+        '<div class="card-title">' + escapeHtml(card.title) + '</div>' +
+        notesHtml +
+        '<div class="card-meta">' +
+          typeBadgeHtml +
+          subjectHtml +
+          dueDateHtml +
+          countdownHtml +
+          '<span class="priority-badge priority-' + card.priority + '">' +
+            priorityText +
+          '</span>' +
+          estimateHtml +
+          retentionHtml +
+          (card.tags || [])
+            .map(tag => '<span class="tag">' + escapeHtml(tag) + '</span>')
+            .join('') +
+        '</div>' +
+        subtasksHtml +
+        '<button type="button" class="card-menu-btn" aria-haspopup="menu" ' +
+          'aria-expanded="false">&hellip;</button>' +
+        '<div class="card-menu" role="menu" hidden>' + menuItems.join('') + '</div>';
+
+      // 標題可能含引號等字元,用 setAttribute 寫入才不會破壞屬性結構
+      div.querySelector('.card-menu-btn')
+        .setAttribute('aria-label', '更多操作:' + card.title);
+
+      div.setAttribute(
+        'aria-label',
+        card.title + ',' + typeInfo.label +
+        (card.subject ? ',' + card.subject : '') +
+        ',' + STATUS_LABELS[card.status] +
+        ',優先順序 ' + priorityText +
+        (dueLabel ? ',' + dueLabel + card.dueDate : '') +
+        (countdownText ? ',' + countdownText : '')
+      );
+
+      return div;
+    }
+
+
+    // ---------- 類型篩選(選項帶件數) ----------
+    function updateTypeFilter() {
+      const select = document.getElementById('typeFilter');
+      if (!select) return;
+
+      const counts = {};
+      TYPE_ORDER.forEach(type => { counts[type] = 0; });
+      APP_STATE.cards.forEach(card => {
+        const type = normalizeType(card.type);
+        counts[type] = (counts[type] || 0) + 1;
+      });
+
+      select.innerHTML = '<option value="">所有類型</option>';
+      TYPE_ORDER.forEach(type => {
+        const option = document.createElement('option');
+        option.value = type;
+        option.textContent = TASK_TYPES[type].icon + ' ' +
+          TASK_TYPES[type].label + '(' + counts[type] + ')';
+        select.appendChild(option);
+      });
+
+      select.value = APP_STATE.filters.type;
+    }
+
+    // ---------- 今日焦點 ----------
+    // 學生最常卡住的是「現在先做哪一個」,所以排序理由必須一起回傳並顯示,
+    // 否則使用者只會看到一個不明所以的清單。
+    function getFocusCards(limit) {
+      const scored = APP_STATE.cards
+        .filter(card => card.status !== 'done')
+        .map(card => {
+          const days = daysUntil(card.dueDate);
+          let bucket;
+          let reason;
+
+          if (days !== null && days < 0) {
+            bucket = 0;
+            reason = '已逾期 ' + Math.abs(days) + ' 天';
+          } else if (days === 0) {
+            bucket = 1;
+            reason = '今天到期';
+          } else if (days === 1) {
+            bucket = 2;
+            reason = '明天到期';
+          } else if (card.priority === 'high') {
+            bucket = 3;
+            reason = '高優先順序';
+          } else if (days !== null && days <= 6) {
+            bucket = 4;
+            reason = '這週內到期,剩 ' + days + ' 天';
+          } else if (days !== null) {
+            bucket = 5;
+            reason = '還有 ' + days + ' 天';
+          } else {
+            bucket = 6;
+            reason = '尚未設定截止日';
+          }
+
+          return { card: card, bucket: bucket, reason: reason, days: days };
+        })
+        .sort((a, b) => {
+          if (a.bucket !== b.bucket) return a.bucket - b.bucket;
+          const aDays = a.days === null ? 9999 : a.days;
+          const bDays = b.days === null ? 9999 : b.days;
+          if (aDays !== bDays) return aDays - bDays;
+          return (b.card.updatedAt || 0) - (a.card.updatedAt || 0);
+        });
+
+      return scored.slice(0, limit);
+    }
+
+    function updateFocusPanel() {
+      const list = document.getElementById('focusList');
+      if (!list) return;
+
+      const focus = getFocusCards(FOCUS_LIMIT);
+      list.innerHTML = '';
+
+      if (!focus.length) {
+        const empty = document.createElement('li');
+        empty.className = 'focus-empty';
+        empty.textContent = '目前沒有待處理的事項,先休息一下。';
+        list.appendChild(empty);
+        return;
+      }
+
+      focus.forEach(entry => {
+        const typeInfo = TASK_TYPES[normalizeType(entry.card.type)];
+        const li = document.createElement('li');
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'focus-item';
+        btn.dataset.focusCardId = entry.card.id;
+        // 排序理由直接寫在按鈕上,使用者才知道為什麼是這三項
+        btn.innerHTML =
+          '<span class="focus-item-title">' + escapeHtml(entry.card.title) + '</span>' +
+          '<span class="focus-item-why">' + typeInfo.icon + ' ' +
+            escapeHtml(typeInfo.label) + ' · ' + escapeHtml(entry.reason) +
+          '</span>';
+        btn.setAttribute(
+          'aria-label',
+          entry.card.title + ',' + typeInfo.label + ',' + entry.reason
+        );
+        li.appendChild(btn);
+        list.appendChild(li);
+      });
+    }
+
+    // ---------- 本週負荷 ----------
+    function computeWorkload() {
+      const byType = {};
+      TYPE_ORDER.forEach(type => { byType[type] = 0; });
+
+      let total = 0;
+      let unestimated = 0;
+
+      APP_STATE.cards.forEach(card => {
+        if (card.status === 'done') return;
+        const days = daysUntil(card.dueDate);
+        if (days === null || days < 0 || days >= WORKLOAD_WEEK_DAYS) return;
+
+        const minutes = normalizeEstimate(card.estimateMin);
+        if (minutes > 0) {
+          total += minutes;
+          byType[normalizeType(card.type)] += minutes;
+        } else {
+          unestimated++;
+        }
+      });
+
+      return { total: total, byType: byType, unestimated: unestimated };
+    }
+
+    function updateWorkload() {
+      const hoursEl = document.getElementById('workloadHours');
+      const detailEl = document.getElementById('workloadDetail');
+      const warnEl = document.getElementById('workloadWarn');
+      if (!hoursEl || !detailEl || !warnEl) return;
+
+      const workload = computeWorkload();
+      hoursEl.textContent = formatMinutes(workload.total);
+
+      const parts = [];
+      TYPE_ORDER.forEach(type => {
+        if (workload.byType[type] > 0) {
+          parts.push(TASK_TYPES[type].label + ' ' + formatMinutes(workload.byType[type]));
+        }
+      });
+
+      let detail = parts.length
+        ? '分項:' + parts.join('、')
+        : '未來 7 天內還沒有填了預估時數的事項';
+
+      if (workload.unestimated > 0) {
+        detail += ';另有 ' + workload.unestimated + ' 張未估時';
+      }
+      detailEl.textContent = detail;
+
+      if (workload.total > WORKLOAD_WARN_MIN) {
+        warnEl.hidden = false;
+        warnEl.textContent = '本週負荷偏重:已超過 ' + formatMinutes(WORKLOAD_WARN_MIN) +
+          ',建議把部分事項改期或拆小';
+      } else {
+        warnEl.hidden = true;
+        warnEl.textContent = '';
+      }
+    }
+
+    // ---------- 子任務 ----------
+    function toggleSubtask(cardId, subtaskId) {
+      const card = APP_STATE.cards.find(c => c.id === cardId);
+      if (!card) return false;
+
+      const sub = (card.subtasks || []).find(item => item.id === subtaskId);
+      if (!sub) return false;
+
+      const nextDone = !sub.done;
+      const title = card.title;
+      const subTitle = sub.title;
+
+      commitChange(() => {
+        const target = APP_STATE.cards.find(c => c.id === cardId);
+        if (!target) return;
+        const item = (target.subtasks || []).find(s => s.id === subtaskId);
+        if (item) item.done = nextDone;
+        target.updatedAt = Date.now();
+      });
+
+      announce('「' + title + '」的步驟「' + subTitle + '」' +
+        (nextDone ? '已完成' : '已取消完成'));
+      return true;
+    }
+
+    // ==================== 完成卡片保留期 ====================
+    // 挑出「已完成且已滿 15 天」的卡片。只認 done,待辦/進行中放再久都不動。
+    function getExpiredDoneCards(now) {
+      const current = typeof now === 'number' ? now : Date.now();
+      return APP_STATE.cards.filter(card => {
+        if (card.status !== 'done') return false;
+        if (typeof card.completedAt !== 'number') return false;
+        return current - card.completedAt >= RETENTION_DONE_MS;
+      });
+    }
+
+    // 完成卡片還要保留幾天(供卡片上的說明文字用)
+    function formatRetention(card) {
+      if (!card || card.status !== 'done') return '';
+      if (typeof card.completedAt !== 'number') return '';
+      const elapsedDays = Math.floor((Date.now() - card.completedAt) / 86400000);
+      const remaining = RETENTION_DONE_DAYS - elapsedDays;
+      if (remaining <= 0) return '即將自動清除';
+      return '剩 ' + remaining + ' 天後自動清除';
+    }
+
+    // 真正執行清除。刻意不經 commitChange:這是系統行為,不該佔用使用者的復原歷史,
+    // 否則 Ctrl+Z 會把已過期的卡片救回來,規則就反覆了。
+    function purgeExpiredDoneCards(options) {
+      const opts = options || {};
+      const expired = getExpiredDoneCards(opts.now);
+      if (expired.length === 0) return 0;
+
+      const ids = expired.map(card => card.id);
+      APP_STATE.cards = APP_STATE.cards.filter(card => ids.indexOf(card.id) === -1);
+      if (APP_STATE.selectedCardId && ids.indexOf(APP_STATE.selectedCardId) !== -1) {
+        APP_STATE.selectedCardId = null;
+      }
+
+      saveState();
+      render();
+      if (opts.announce !== false) {
+        announce('已自動清除 ' + expired.length + ' 張完成超過 ' +
+          RETENTION_DONE_DAYS + ' 天的卡片');
+      }
+      return expired.length;
+    }
+
+    function render() {
+      // 重繪會重建所有卡片節點,舊選單節點一併作廢
+      openMenuCardId = null;
+
+      pruneStaleFilters();
+      const filtered = getFilteredCards();
+
+      updateStats();
+      updateFilterSummary(filtered.length);
+
+      STATUS_ORDER.forEach(status => {
+        const list = document.getElementById('list-' + status);
+        const countEl = document.getElementById('count-' + status);
+        if (!list) return;
+
+        const visible = filtered.filter(c => c.status === status);
+        list.innerHTML = '';
+
+        if (visible.length === 0) {
+          list.innerHTML = '<div class="empty-state">無任務</div>';
+        } else {
+          visible.forEach(card => list.appendChild(renderCard(card)));
+        }
+
+        if (countEl) {
+          countEl.textContent = visible.length;
+          countEl.setAttribute(
+            'aria-label',
+            STATUS_LABELS[status] + ' ' + visible.length + ' 張'
+          );
+        }
+      });
+
+      updateTagFilter();
+      updateTypeFilter();
+      updateFocusPanel();
+      updateWorkload();
+      updateWipState();
+      attachCardEvents();
+    }
+
+    function updateWipState() {
+      const input = document.getElementById('wipLimitInput');
+      if (input && document.activeElement !== input) {
+        input.value = APP_STATE.wipLimit;
+      }
+
+      const column = document.querySelector('.column[data-status="inProgress"]');
+      if (!column) return;
+
+      const count = APP_STATE.cards.filter(c => c.status === 'inProgress').length;
+      column.classList.toggle('at-limit', count >= APP_STATE.wipLimit);
+    }
+
+    // 統計一律反映「全部」卡片,不受篩選影響,避免數字隨篩選跳動造成誤解
+    function updateStats() {
+      const cards = APP_STATE.cards;
+      document.getElementById('stat-total').textContent = cards.length;
+      document.getElementById('stat-todo').textContent =
+        cards.filter(c => c.status === 'todo').length;
+      document.getElementById('stat-inProgress').textContent =
+        cards.filter(c => c.status === 'inProgress').length;
+      document.getElementById('stat-done').textContent =
+        cards.filter(c => c.status === 'done').length;
+      document.getElementById('stat-overdue').textContent =
+        cards.filter(c => c.dueDate && isOverdue(c.dueDate)).length;
+    }
+
+    function updateFilterSummary(visibleCount) {
+      const box = document.getElementById('filterSummary');
+      if (!box) return;
+
+      if (!filtersActive()) {
+        box.hidden = true;
+        return;
+      }
+
+      box.hidden = false;
+      document.getElementById('filterCount').textContent = visibleCount;
+      document.getElementById('filterTotal').textContent = APP_STATE.cards.length;
+    }
+
+    function updateTagFilter() {
+      const allTags = new Set();
+      APP_STATE.cards.forEach(card => {
+        (card.tags || []).forEach(tag => allTags.add(tag));
+      });
+
+      const select = document.getElementById('tagFilter');
+      if (!select) return;
+
+      select.innerHTML = '<option value="">所有標籤</option>';
+      Array.from(allTags).sort().forEach(tag => {
+        const option = document.createElement('option');
+        option.value = tag;
+        option.textContent = tag;
+        select.appendChild(option);
+      });
+
+      select.value = APP_STATE.filters.tag;
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = String(text == null ? '' : text);
+      return div.innerHTML;
+    }
+
+    // 螢幕報讀器播報(操作結果不應只有視覺回饋)
+    function announce(message) {
+      const region = document.getElementById('liveRegion');
+      if (!region) return;
+
+      region.textContent = '';
+      clearTimeout(announce.timer);
+      announce.timer = setTimeout(() => {
+        region.textContent = message;
+      }, 30);
+    }
+
+    function focusCard(cardId) {
+      const el = document.querySelector('.card[data-card-id="' + cardId + '"]');
+      if (el) el.focus();
+    }
+
+    // ==================== 拖曳功能 ====================
+    let draggedCard = null;
+    let boardEventsBound = false;
+
+    function attachCardEvents() {
+      // 事件用委派綁在看板容器上,只綁一次:
+      // 卡片每次重繪都會重建,逐一綁定會造成監聽器重複堆疊。
+      if (boardEventsBound) return;
+
+      const board = document.querySelector('.board');
+      if (!board) return;
+
+      boardEventsBound = true;
+      board.addEventListener('click', handleBoardClick);
+      board.addEventListener('keydown', handleBoardKeydown);
+      board.addEventListener('dragstart', handleDragStart);
+      board.addEventListener('dragend', handleDragEnd);
+      board.addEventListener('dragover', handleDragOver);
+      board.addEventListener('dragleave', handleDragLeave);
+      board.addEventListener('drop', handleDrop);
+    }
+
+    function cardFromEvent(e) {
+      if (!e.target || typeof e.target.closest !== 'function') return null;
+      return e.target.closest('.card');
+    }
+
+    function listFromEvent(e) {
+      if (!e.target || typeof e.target.closest !== 'function') return null;
+      return e.target.closest('.card-list');
+    }
+
+    function handleDragStart(e) {
+      const cardEl = cardFromEvent(e);
+      if (!cardEl) return;
+
+      draggedCard = cardEl;
+      cardEl.classList.add('dragging');
+      APP_STATE.selectedCardId = cardEl.dataset.cardId;
+
+      if (e.dataTransfer) {
+        e.dataTransfer.effectAllowed = 'move';
+        e.dataTransfer.setData('text/plain', cardEl.dataset.cardId);
+      }
+    }
+
+    function handleDragEnd() {
+      if (draggedCard) draggedCard.classList.remove('dragging');
+      draggedCard = null;
+      clearDragOver();
+    }
+
+    function clearDragOver() {
+      document.querySelectorAll('.card-list.drag-over').forEach(el => {
+        el.classList.remove('drag-over');
+      });
+    }
+
+    function handleDragOver(e) {
+      const list = listFromEvent(e);
+      if (!list || !draggedCard) return;
+
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+
+      if (!list.classList.contains('drag-over')) {
+        clearDragOver();
+        list.classList.add('drag-over');
+      }
+    }
+
+    function handleDragLeave(e) {
+      const list = listFromEvent(e);
+      if (!list) return;
+      // 只有真的離開整個清單時才取消高亮(在卡片之間移動會不斷觸發 dragleave)
+      if (e.relatedTarget && list.contains(e.relatedTarget)) return;
+      list.classList.remove('drag-over');
+    }
+
+    function handleDrop(e) {
+      const list = listFromEvent(e);
+      if (!list || !draggedCard) return;
+
+      e.preventDefault();
+
+      const targetStatus = list.dataset.status;
+      const cardId = draggedCard.dataset.cardId;
+
+      list.classList.remove('drag-over');
+      draggedCard.classList.remove('dragging');
+      draggedCard = null;
+
+      moveCard(cardId, targetStatus);
+    }
+
+    // ==================== 鍵盤導航 ====================
+    function handleBoardClick(e) {
+      // 選單相關的點擊要先處理,而且不能冒泡成「選取卡片」或「開啟編輯」
+      if (e.target && typeof e.target.closest === 'function') {
+        const menuBtn = e.target.closest('.card-menu-btn');
+        if (menuBtn) {
+          e.stopPropagation();
+          toggleCardMenu(menuBtn.closest('.card'));
+          return;
+        }
+
+        const menuItem = e.target.closest('.card-menu-item');
+        if (menuItem) {
+          e.stopPropagation();
+          const ownerCard = menuItem.closest('.card');
+          if (ownerCard && !menuItem.disabled) {
+            runCardMenuAction(ownerCard.dataset.cardId, menuItem.dataset.action);
+          }
+          return;
+        }
+
+        // 子任務勾選:阻止原生切換與冒泡,一律走 toggleSubtask 由狀態重繪,
+        // 這樣 Ctrl+Z 才能把它當成一次可復原的變更。
+        const subtaskRow = e.target.closest('.subtask-item');
+        if (subtaskRow) {
+          e.stopPropagation();
+          e.preventDefault();
+          const ownerCard = subtaskRow.closest('.card');
+          const checkbox = subtaskRow.querySelector('input[data-subtask-id]');
+          if (ownerCard && checkbox) {
+            toggleSubtask(ownerCard.dataset.cardId, checkbox.dataset.subtaskId);
+          }
+          return;
+        }
+      }
+
+      const cardEl = cardFromEvent(e);
+      if (!cardEl) {
+        closeAllCardMenus();
+        return;
+      }
+
+      // 點在卡片其他地方就是收起選單,再進行選取
+      closeAllCardMenus();
+
+      const cardId = cardEl.dataset.cardId;
+      APP_STATE.selectedCardId = cardId;
+      render();
+      // render() 已重建 DOM,舊節點是孤兒,必須重新查詢後才有辦法把焦點放回去
+      focusCard(cardId);
+    }
+
+    function handleBoardKeydown(e) {
+      const cardEl = cardFromEvent(e);
+      if (!cardEl) return;
+
+      // 焦點落在卡片內的核取方塊時,交給 click 流程處理(空白鍵會觸發 click),
+      // 不要在這裡攔成「開編輯」或「移動欄位」
+      if (e.target && e.target.tagName === 'INPUT') return;
+
+      // ---- 選單按鈕:Enter/空白/↓ 展開 ----
+      if (e.target && typeof e.target.closest === 'function') {
+        const menuBtn = e.target.closest('.card-menu-btn');
+        if (menuBtn) {
+          if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') {
+            e.preventDefault();
+            const owner = menuBtn.closest('.card');
+            toggleCardMenu(owner);
+            if (e.key === 'ArrowDown') {
+              const items = focusableMenuItems(owner);
+              if (items.length) items[0].focus();
+            }
+          }
+          return;
+        }
+
+        // ---- 選單項目:方向鍵移動、Esc 收合 ----
+        const menuItem = e.target.closest('.card-menu-item');
+        if (menuItem) {
+          const owner = menuItem.closest('.card');
+          const items = focusableMenuItems(owner);
+          const index = items.indexOf(menuItem);
+
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (items.length) items[index + 1] ? items[index + 1].focus() : items[0].focus();
+            return;
+          }
+          if (e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (items.length) {
+              items[index - 1] ? items[index - 1].focus() : items[items.length - 1].focus();
+            }
+            return;
+          }
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            const btn = owner ? owner.querySelector('.card-menu-btn') : null;
+            closeAllCardMenus();
+            if (btn) btn.focus();
+            return;
+          }
+          // Enter / 空白鍵交給按鈕原生的 click 行為
+          return;
+        }
+      }
+
+      const cardId = cardEl.dataset.cardId;
+      const card = APP_STATE.cards.find(c => c.id === cardId);
+      if (!card) return;
+
+      const currentIndex = STATUS_ORDER.indexOf(card.status);
+
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        const delta = e.key === 'ArrowRight' ? 1 : -1;
+        const next = currentIndex + delta;
+
+        if (next < 0 || next >= STATUS_ORDER.length) {
+          announce(delta < 0 ? '已經在第一個欄位' : '已經在最後一個欄位');
+          return;
+        }
+        if (moveCard(cardId, STATUS_ORDER[next])) {
+          focusCard(cardId);
+        }
+        return;
+      }
+
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        openEditModal(cardId);
+        return;
+      }
+
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        if (confirm('確定要刪除「' + card.title + '」嗎?')) {
+          deleteCard(cardId);
+        }
+        return;
+      }
+    }
+
+    // ==================== 表單操作 ====================
+    let lastFocusedBeforeModal = null;
+
+    function openModal() {
+      lastFocusedBeforeModal = document.activeElement;
+      document.getElementById('cardModal').classList.add('active');
+    }
+
+    function setEstimateInputs(minutes) {
+      const value = normalizeEstimate(minutes);
+      document.getElementById('cardEstimateH').value = Math.floor(value / 60);
+      document.getElementById('cardEstimateM').value = value % 60;
+    }
+
+    function readEstimateInputs() {
+      const h = parseInt(document.getElementById('cardEstimateH').value, 10);
+      const m = parseInt(document.getElementById('cardEstimateM').value, 10);
+      return normalizeEstimate((isNaN(h) ? 0 : h) * 60 + (isNaN(m) ? 0 : m));
+    }
+
+    // 只有比賽類型才需要「我已報名」;其他類型隱藏,避免多餘欄位
+    function syncFormTypeVisibility() {
+      const type = normalizeType(document.getElementById('cardType').value);
+      const group = document.getElementById('registeredGroup');
+      if (group) group.hidden = type !== 'contest';
+    }
+
+    function syncBulkTypeVisibility() {
+      const type = normalizeType(document.getElementById('bulkType').value);
+      const group = document.getElementById('bulkRegisteredGroup');
+      if (group) group.hidden = type !== 'contest';
+    }
+
+    // ---------- 對話框內的子任務編輯(先在記憶體改,送出才一次寫入) ----------
+    let modalSubtasks = [];
+
+    function renderSubtaskEditor() {
+      const box = document.getElementById('subtaskEditor');
+      if (!box) return;
+
+      box.innerHTML = '';
+
+      if (!modalSubtasks.length) {
+        const empty = document.createElement('div');
+        empty.className = 'subtask-empty';
+        empty.textContent = '尚未新增任何步驟。報告與比賽建議拆成幾個階段。';
+        box.appendChild(empty);
+        return;
+      }
+
+      modalSubtasks.forEach((sub, index) => {
+        const row = document.createElement('div');
+        row.className = 'subtask-row';
+
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.className = 'form-input';
+        input.value = sub.title;
+        input.setAttribute('aria-label', '步驟 ' + (index + 1) + ' 說明');
+        input.addEventListener('input', () => {
+          modalSubtasks[index].title = input.value;
+        });
+
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'btn btn-secondary';
+        del.textContent = '刪除';
+        del.setAttribute('aria-label', '刪除步驟 ' + (index + 1));
+        del.addEventListener('click', () => {
+          modalSubtasks.splice(index, 1);
+          renderSubtaskEditor();
+        });
+
+        row.appendChild(input);
+        row.appendChild(del);
+        box.appendChild(row);
+      });
+    }
+
+    function openAddModal() {
+      document.getElementById('modalTitle').textContent = '新增卡片';
+      document.getElementById('cardForm').reset();
+      document.getElementById('cardId').value = '';
+      document.getElementById('cardPriority').value = 'medium';
+      document.getElementById('cardType').value = 'other';
+      document.getElementById('cardSubject').value = '';
+      document.getElementById('cardRegistered').checked = false;
+      setEstimateInputs(0);
+      modalSubtasks = [];
+      renderSubtaskEditor();
+      syncFormTypeVisibility();
+      document.getElementById('deleteCardBtn').style.display = 'none';
+      openModal();
+      document.getElementById('cardTitle').focus();
+    }
+
+    function openEditModal(cardId) {
+      const card = APP_STATE.cards.find(c => c.id === cardId);
+      if (!card) return;
+
+      document.getElementById('modalTitle').textContent = '編輯卡片';
+      document.getElementById('cardId').value = card.id;
+      document.getElementById('cardTitle').value = card.title;
+      document.getElementById('cardDueDate').value = card.dueDate || '';
+      document.getElementById('cardPriority').value = card.priority;
+      document.getElementById('cardTags').value = (card.tags || []).join(', ');
+      document.getElementById('cardNotes').value = card.notes || '';
+      document.getElementById('cardType').value = normalizeType(card.type);
+      document.getElementById('cardSubject').value = card.subject || '';
+      document.getElementById('cardRegistered').checked = card.registered === true;
+      setEstimateInputs(card.estimateMin);
+      modalSubtasks = (card.subtasks || []).map(sub => ({
+        id: sub.id, title: sub.title, done: sub.done === true
+      }));
+      renderSubtaskEditor();
+      syncFormTypeVisibility();
+      document.getElementById('deleteCardBtn').style.display = 'inline-block';
+      openModal();
+      document.getElementById('cardTitle').focus();
+    }
+
+    function closeModal() {
+      document.getElementById('cardModal').classList.remove('active');
+      // 關閉後把焦點還給開啟前的元素,鍵盤使用者才不會迷失位置
+      if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === 'function') {
+        lastFocusedBeforeModal.focus();
+      }
+      lastFocusedBeforeModal = null;
+    }
+
+    // 標籤同時支援半形逗號、全形逗號、頓號與分號
+    function parseTags(raw) {
+      return raw
+        .split(/[,、,;]+/)
+        .map(tag => tag.trim())
+        .filter(tag => tag);
+    }
+
+    function handleFormSubmit(e) {
+      e.preventDefault();
+
+      const id = document.getElementById('cardId').value;
+      const type = normalizeType(document.getElementById('cardType').value);
+      const data = {
+        title: document.getElementById('cardTitle').value.trim(),
+        dueDate: document.getElementById('cardDueDate').value,
+        priority: document.getElementById('cardPriority').value,
+        tags: parseTags(document.getElementById('cardTags').value),
+        notes: document.getElementById('cardNotes').value.trim(),
+        type: type,
+        subject: document.getElementById('cardSubject').value.trim(),
+        estimateMin: readEstimateInputs(),
+        registered: document.getElementById('cardRegistered').checked,
+        // 保留原本的勾選狀態,只更新文字
+        subtasks: modalSubtasks.map(sub => ({
+          id: sub.id, title: sub.title, done: sub.done === true
+        }))
+      };
+
+      if (!data.title) {
+        document.getElementById('cardTitle').focus();
+        announce('請先輸入標題');
+        return;
+      }
+
+      // 比賽必須已報名:未勾選時留在對話框,讓使用者知道原因而不是資料被默默丟掉
+      if (type === 'contest' && !canAddAsContest(data.registered)) {
+        document.getElementById('cardRegistered').focus();
+        announce('請先確認已報名這場比賽,未報名的比賽不會寫入看板');
+        return;
+      }
+
+      const ok = id ? updateCard(id, data) : createCard(data);
+      if (ok === false) {
+        // 被規則拒絕時不關閉對話框,避免使用者以為已儲存
+        return;
+      }
+      closeModal();
+    }
+
+    // ==================== 篩選 ====================
+    function handleSearchChange(e) {
+      APP_STATE.filters.search = e.target.value.trim();
+      render();
+    }
+
+    function handlePriorityFilterChange(e) {
+      APP_STATE.filters.priority = e.target.value;
+      render();
+    }
+
+    function handleTagFilterChange(e) {
+      APP_STATE.filters.tag = e.target.value;
+      render();
+    }
+
+    function handleTypeFilterChange(e) {
+      APP_STATE.filters.type = e.target.value;
+      render();
+    }
+
+    // ---------- 批量新增 ----------
+    let lastFocusedBeforeBulk = null;
+
+    function openBulkModal() {
+      lastFocusedBeforeBulk = document.activeElement;
+      document.getElementById('bulkForm').reset();
+      document.getElementById('bulkText').value = '';
+      document.getElementById('bulkType').value = 'homework';
+      document.getElementById('bulkRegistered').checked = false;
+      syncBulkTypeVisibility();
+      document.getElementById('bulkModal').classList.add('active');
+      document.getElementById('bulkText').focus();
+    }
+
+    function closeBulkModal() {
+      document.getElementById('bulkModal').classList.remove('active');
+      if (lastFocusedBeforeBulk && typeof lastFocusedBeforeBulk.focus === 'function') {
+        lastFocusedBeforeBulk.focus();
+      }
+      lastFocusedBeforeBulk = null;
+    }
+
+    function handleBulkSubmit(e) {
+      e.preventDefault();
+
+      const raw = document.getElementById('bulkText').value;
+      const lines = raw.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+
+      if (!lines.length) {
+        document.getElementById('bulkText').focus();
+        announce('請先輸入至少一項');
+        return;
+      }
+      if (lines.length > MAX_BULK_LINES) {
+        document.getElementById('bulkText').focus();
+        announce('一次最多 ' + MAX_BULK_LINES + ' 項,請分批貼上');
+        return;
+      }
+
+      const type = normalizeType(document.getElementById('bulkType').value);
+      const registered = document.getElementById('bulkRegistered').checked;
+
+      if (type === 'contest' && !canAddAsContest(registered)) {
+        document.getElementById('bulkRegistered').focus();
+        announce('請先確認已報名這批比賽,未報名的比賽不會寫入看板');
+        return;
+      }
+
+      const subject = document.getElementById('bulkSubject').value.trim();
+      const dueDate = document.getElementById('bulkDueDate').value;
+      const count = lines.length;
+
+      // 整批視為「一次」變更:一次 Ctrl+Z 就能全部復原
+      commitChange(() => {
+        lines.forEach(title => {
+          APP_STATE.cards.push({
+            id: generateId(),
+            title: title,
+            dueDate: dueDate || '',
+            priority: 'medium',
+            tags: [],
+            notes: '',
+            type: type,
+            subject: subject,
+            estimateMin: 0,
+            registered: type === 'contest' ? registered : false,
+            subtasks: [],
+            status: 'todo',
+            createdAt: Date.now(),
+            updatedAt: Date.now()
+          });
+        });
+      });
+
+      closeBulkModal();
+      announce('已新增 ' + count + ' 項');
+    }
+
+    function resetFilters() {
+      APP_STATE.filters.search = '';
+      APP_STATE.filters.priority = '';
+      APP_STATE.filters.tag = '';
+      APP_STATE.filters.type = '';
+
+      document.getElementById('searchBox').value = '';
+      document.getElementById('priorityFilter').value = '';
+      document.getElementById('tagFilter').value = '';
+      document.getElementById('typeFilter').value = '';
+
+      render();
+      announce('已清除所有篩選條件');
+    }
+
+    // ==================== WIP 上限 ====================
+    function handleWipLimitChange(e) {
+      const parsed = parseInt(e.target.value, 10);
+
+      if (isNaN(parsed)) {
+        e.target.value = APP_STATE.wipLimit;
+        return;
+      }
+
+      const value = Math.min(20, Math.max(1, parsed));
+      e.target.value = value;
+
+      if (value === APP_STATE.wipLimit) return;
+
+      APP_STATE.wipLimit = value;
+      saveState();
+      render();
+      announce('進行中上限已設為 ' + value + ' 張');
+    }
+
+    // ==================== 清空 ====================
+    function handleClearData() {
+      if (APP_STATE.cards.length === 0) {
+        announce('看板已經是空的');
+        return;
+      }
+
+      const count = APP_STATE.cards.length;
+      if (!confirm('確定要清空全部 ' + count + ' 張卡片嗎?可用「復原」救回。')) {
+        return;
+      }
+
+      APP_STATE.selectedCardId = null;
+      commitChange(() => {
+        APP_STATE.cards = [];
+      });
+      announce('已清空 ' + count + ' 張卡片,可按復原救回');
+    }
+
+    // ==================== 初始化 ====================
+    function init() {
+      const loaded = loadState();
+      // 只有在「從未存過資料」或「資料壞掉」時才載入範例資料。
+      // 使用者主動清空成 0 張後重新整理,不該又冒出範例卡片。
+      if (!loaded) {
+        loadExampleData();
+      }
+
+      // 自動清除要在建立復原基準「之前」跑,否則基準本身就含著已過期的卡片
+      retentionPurgedAtLoad = purgeExpiredDoneCards({ announce: false });
+
+      resetHistory();
+
+      document.getElementById('addCardBtn').addEventListener('click', openAddModal);
+      document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+      document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
+      document.getElementById('cardForm').addEventListener('submit', handleFormSubmit);
+
+      document.getElementById('deleteCardBtn').addEventListener('click', () => {
+        const id = document.getElementById('cardId').value;
+        const card = APP_STATE.cards.find(c => c.id === id);
+        if (card && confirm('確定要刪除「' + card.title + '」嗎?')) {
+          deleteCard(id);
+          closeModal();
+        }
+      });
+
+      document.getElementById('searchBox').addEventListener('input', handleSearchChange);
+      document.getElementById('priorityFilter').addEventListener('change', handlePriorityFilterChange);
+      document.getElementById('tagFilter').addEventListener('change', handleTagFilterChange);
+      document.getElementById('resetFilterBtn').addEventListener('click', resetFilters);
+      document.getElementById('typeFilter').addEventListener('change', handleTypeFilterChange);
+
+      // 學生情境:類型切換時才顯示「我已報名」,批量新增同理
+      document.getElementById('cardType').addEventListener('change', syncFormTypeVisibility);
+      document.getElementById('bulkType').addEventListener('change', syncBulkTypeVisibility);
+      document.getElementById('addSubtaskBtn').addEventListener('click', () => {
+        modalSubtasks.push({
+          id: 'sub-' + Math.random().toString(36).substr(2, 9),
+          title: '',
+          done: false
+        });
+        renderSubtaskEditor();
+        const inputs = document.querySelectorAll('#subtaskEditor input[type="text"]');
+        if (inputs.length) inputs[inputs.length - 1].focus();
+      });
+
+      document.getElementById('bulkAddBtn').addEventListener('click', openBulkModal);
+      document.getElementById('bulkForm').addEventListener('submit', handleBulkSubmit);
+      document.getElementById('closeBulkBtn').addEventListener('click', closeBulkModal);
+      document.getElementById('cancelBulkBtn').addEventListener('click', closeBulkModal);
+      document.getElementById('bulkModal').addEventListener('click', e => {
+        if (e.target.id === 'bulkModal') closeBulkModal();
+      });
+
+      // 今日焦點:點一下直接跳到看板上那張卡片
+      document.getElementById('focusList').addEventListener('click', e => {
+        if (!e.target || typeof e.target.closest !== 'function') return;
+        const item = e.target.closest('.focus-item');
+        if (!item) return;
+        const cardId = item.dataset.focusCardId;
+        APP_STATE.selectedCardId = cardId;
+        render();
+        focusCard(cardId);
+        announce('已跳到卡片');
+      });
+
+      const wipInput = document.getElementById('wipLimitInput');
+      wipInput.addEventListener('change', handleWipLimitChange);
+      wipInput.addEventListener('blur', handleWipLimitChange);
+
+      document.getElementById('undoBtn').addEventListener('click', undo);
+      document.getElementById('clearBtn').addEventListener('click', handleClearData);
+
+      // 點擊對話框背景關閉
+      document.getElementById('cardModal').addEventListener('click', e => {
+        if (e.target.id === 'cardModal') closeModal();
+      });
+
+      // 點擊選單以外的任何地方都收起選單
+      document.addEventListener('click', e => {
+        if (!e.target || typeof e.target.closest !== 'function') return;
+        if (e.target.closest('.card-menu') || e.target.closest('.card-menu-btn')) return;
+        closeAllCardMenus();
+      });
+
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+          // 選單優先於對話框收合
+          if (openMenuCardId) {
+            const btn = document.querySelector(
+              '.card[data-card-id="' + openMenuCardId + '"] .card-menu-btn'
+            );
+            closeAllCardMenus();
+            if (btn) btn.focus();
+            return;
+          }
+
+          const bulkModal = document.getElementById('bulkModal');
+          if (bulkModal.classList.contains('active')) {
+            closeBulkModal();
+            return;
+          }
+
+          const modal = document.getElementById('cardModal');
+          if (modal.classList.contains('active')) closeModal();
+          return;
+        }
+
+        const activeTag = document.activeElement ? document.activeElement.tagName : '';
+        const typing = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
+
+        // Ctrl+Z / Cmd+Z 復原(在輸入框內保留瀏覽器原生的文字復原)
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !typing &&
+            String(e.key).toLowerCase() === 'z') {
+          e.preventDefault();
+          undo();
+        }
+      });
+
+      render();
+
+      // 頁面長時間開著時,靠計時器定期檢查是否有完成卡片到期。
+      // 另外在分頁重新回到前景時再檢查一次 —— 背景分頁的計時器會被瀏覽器節流,
+      // 只靠 setInterval 可能延後很久才清除。
+      setInterval(() => { purgeExpiredDoneCards(); }, PURGE_INTERVAL_MS);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) purgeExpiredDoneCards();
+      });
+
+      const startupNotes = [];
+      if (retentionPurgedAtLoad > 0) {
+        startupNotes.push('已自動清除 ' + retentionPurgedAtLoad +
+          ' 張完成超過 ' + RETENTION_DONE_DAYS + ' 天的卡片');
+      }
+      if (skippedUnregisteredCount > 0) {
+        startupNotes.push('有 ' + skippedUnregisteredCount +
+          ' 張未報名的比賽沒有寫入看板,原始資料已備份');
+      }
+      if (migratedCount > 0) {
+        startupNotes.push('已將 ' + migratedCount + ' 張「待確認」卡片移至「待辦」');
+        console.info('[看板] 已遷移 ' + migratedCount + ' 張舊版「待確認」卡片');
+      }
+      if (startupNotes.length > 0) {
+        announce(startupNotes.join(';'));
+      }
+    }
+
+    init();
+
+  </script>
+</body>
+</html>
