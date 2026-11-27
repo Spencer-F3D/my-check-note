@@ -1,4 +1,7 @@
-# 學生任務看板 - 開發計劃
+# 學生任務看板 V1.0.0 - 開發計劃
+
+> 目前版本:**V1.0.0**。版本號出現在 `src/js/00-config.js` 的 `APP_VERSION`、`index.html` 的頁尾、
+> `README.md` 與 git tag(`v1.0.0`),四處必須一致,由 Gate 18 把關。
 
 ## 目標
 
@@ -292,6 +295,71 @@
   `resetHistory()` 之前,因為復原基準必須是「已清除過」的狀態,否則第一次 Ctrl+Z 就會把過期卡片帶回來)、
   `setInterval` 每 60 秒、`visibilitychange` 回到可見時。
 
+## AC-23 多檔案重構、版本號與 GitHub 交付
+
+> 依 m01430「現在不用限制在單檔案, 我需要儘量高的質量」與 m01446「還有要寫版本名, Vx.x.x」。
+
+### 重構目標
+
+- [x] `index.html` 只保留語意標記與資源引用,不再內嵌任何 CSS 或 JS 實作
+- [x] CSS 依職責拆成 8 個檔案,JS 依模組拆成 15 個檔案,檔名以數字前綴表明載入順序
+- [x] 每個檔案開頭有說明職責的檔頭註解,每個公開函式有說明「做什麼／回傳什麼／為何這樣做」的註解
+- [x] 全域名稱**完全不變**(行為測試直接求值的 25 個識別字必須仍可取用)
+- [x] 拆檔後 `index.html` 雙擊仍可完整執行,不需要任何啟動參數、不需要建置
+
+### 版本號
+
+- [x] `src/js/00-config.js` 有單一來源 `const APP_VERSION = '1.0.0'`
+- [x] `index.html` 頁尾顯示 `V1.0.0`
+- [x] `README.md` 標題區標示 `V1.0.0`
+- [x] git tag 為 `v1.0.0`
+- [x] 四處版本字串由 Gate 18 交叉比對,不一致即失敗
+
+### 門禁與測試
+
+- [x] `gates.sh` 改為掃描整棵原始碼樹(CSS + JS 全部檔案),不再只 grep `index.html`
+- [x] 新增 Gate 18:檔案結構、版本號一致性、載入順序、無殘留內嵌實作
+- [x] 既有 17 個 Gate、115 項檢查在拆檔後**全部仍然通過**
+- [x] 行為測試 117 項、無障礙/效能 9 項在拆檔後**全部仍然通過**
+- [x] 新增靜態檢查:每個 js 檔以獨立 `vm.Script` 編譯,確認無語法錯誤
+
+### GitHub
+
+- [x] 建立 `origin` 指向 `Spencer-F3D/my-check-note`
+- [x] `.gitignore` 排除 `node_modules/` 等產物
+- [x] 提交歷史以 Conventional Commits 分階段記錄(重構、門禁、文件、發布)
+- [x] 推送 `main` 與 tag `v1.0.0`
+- [x] `README.md` 說明用途、功能、架構、開發指令與版本
+
+### 實作結果(AC-23)
+
+**20/20 通過。** 原本 3278 行、105571 B 的單檔 `index.html` 已拆成 24 個原始碼檔
+(8 個 CSS + 15 個 JS + 1 個只剩標記的入口檔):`index.html` 縮到 **297 行 / 13090 B**,
+不含任何 `<style>` 或 inline `<script>`。
+
+驗證指令與結果:
+
+| 指令 | 結果 |
+| --- | --- |
+| `bash dsh-orchestration/gates.sh` | **pass=130 fail=0 skip=0 exit=0**(原 17 Gate / 115 項 → 18 Gate / 130 項) |
+| `node dsh-orchestration/tests/behaviour-test.js` | **TOTAL 117 PASS 117 FAIL 0 / ALL_BEHAVIOUR_PASS** |
+| `node dsh-orchestration/tests/a11y-perf-test.js` | **TOTAL failures: 0**(9 項,WCAG violations=0) |
+| `bash dsh-orchestration/verify.sh` | **全部驗證通過**(三階段) |
+
+拆檔後行為完全等價:117 項行為測試涵蓋的拖曳、鍵盤、復原、篩選、子任務、今日焦點、
+本週負荷、批量新增、選單層級、保留期、比賽規則全部原樣通過,證明「只搬家、不改語意」。
+
+| 缺陷 | 原因 | 修法 |
+| --- | --- | --- |
+| `body_of` 抽出的函式區塊被截斷(moveCard 只取到 17 行,應為 29 行),導致 8 項 gate 假失敗 | 拆檔後函式都在檔案最外層、結尾是行首 `}`,但 `body_of` 仍把 4 空白縮排的 `    }` 當結束條件。函式內部的 `if`/`for` 區塊正好是 4 空白,於是提早停住 | `body_of` 只認行首 `}`,並改用正則比對函式名(`^function[[:space:]]+NAME[[:space:]]*\(`),同時修掉舊寫法「無動作樣式導致函式宣告行重複輸出」的問題 |
+| 拆檔後 38 處 grep `index.html` 的檢查全部失效 | 實作搬到 `src/css`、`src/js`,原本的 `grep -qF ... "$INDEX"` 再也找不到東西 | 新增 `build_src()` 把 `index.html` + 全部 CSS + 全部 JS 合併成 `$SRC_FILE`,`has()` 改掃它;只有 HTML 骨架與 DOM id 的檢查用 `raw_has()` 繼續針對 `index.html` |
+| Gate 4 只在「唯一 `<script>` 區塊」裡找程式碼 | 拆檔後 `index.html` 已無 inline script,抽出結果是空檔 | 改為逐個 `src/js/*.js` 跑 `vm.Script`,出錯時直接指出是哪一個檔案 |
+| `JS 14 檔` 與實際產出不符 | 規劃時把 `88-bulk.js` 與 `85-controls.js` 併算在一起 | 全部文件與 Gate 統一改為 **15 檔** |
+| `TMP_JS` 變數在拆檔後未定義,腳本在第 264 行中斷 | 移除 `awk` 抽 script 的邏輯時把 `TMP_JS` 的賦值也刪了,但結尾的 `rm -f "$TMP_JS"` 還在 | 刪掉該清理行,改為在總結前清理 `$SRC_FILE` |
+
+**已知取捨**:`build_src()` 會把整棵原始碼樹複製一份到 `mktemp`(約 130 KB),
+在 `file://` 情境下這是最不侵入的做法 —— 不需要 Node、不需要打包器、不改動任何原始碼檔。
+
 ## 使用者情境:學生身分適配
 
 原本的看板是通用的「週間任務看板」,使用者身分是自由工作者。現在使用者是學生,同時要處理四類**性質完全不同**的事項,這也是先前通用看板幫不上忙的地方:
@@ -307,11 +375,72 @@
 
 ## 技術棧
 
-- **前端框架**: 原生 HTML/CSS/JavaScript (無外部依賴)
+- **前端框架**: 原生 HTML/CSS/JavaScript,零外部依賴、零建置步驟
 - **儲存**: localStorage
-- **打包**: 無需打包,直接可用的單 HTML 檔案
+- **模組化**: 多檔 classic script(`<script src>`)與多檔 CSS(`<link rel="stylesheet"`),
+  **刻意不用 ES module、不用打包器** —— 直接雙擊 `index.html` 即可執行
+- **為何不用 ES module**: 實測在 `file://` 下 `<script type="module">` 會被來源策略靜默擋掉
+  (無例外、腳本不執行),而 classic script 跨檔共用同一個全域詞法環境,`const`/`let`/`function`
+  互相可見,正好符合需求。此結論來自四個 Chromium 實測,見「架構決策:多檔載入能力實測」。
+- **建置**: 無。`index.html` 就是成品,`npm`/`node` 只用在 Gate 與測試
+
+### 架構決策:多檔載入能力實測
+
+重構前先以真實 Chromium 驗證「拆檔後仍能雙擊直開」,結論如下(全部親測):
+
+| 情境 | 結果 |
+| --- | --- |
+| `file://` 下多個 classic `<script src>` | 正常載入,跨檔 `const` / `let` / `function` 互相可見 |
+| 移除 `--allow-file-access-from-files` | 結果完全相同 → **不需要任何啟動參數** |
+| `const` 是否掛到 `window` | 不掛(`undefined`),但**直接求值識別字**仍可取得 → 既有測試不受影響 |
+| 多個 `<link rel="stylesheet">` | 正常載入且疊加順序正確(`file://` 下讀 `cssRules` 受限,但樣式套用正常) |
+| `<script type="module">` + `import` | **被擋**,腳本不執行且無例外 → 不可用 |
+
+因此模組邊界只影響**檔案組織**,不改變任何全域名稱:行為測試直接以
+`evaluate('APP_STATE...')` 求值的 25 個識別字,拆檔後仍是同名全域。
 
 ## 架構設計
+
+### 檔案結構
+
+```
+index.html                  僅剩語意標記 + <link>/<script> 引用,不含任何 CSS/JS 實作
+README.md                   專案說明、版本、使用方式、開發指令
+PLAN.md                     本文件
+src/
+  css/
+    01-reset.css            全域 reset 與 body 基礎
+    02-layout.css           header / stats / controls / board / column / 回應式斷點
+    03-components.css       按鈕、表單、對話框、空狀態、提示條
+    04-card.css             卡片本體、meta、徽章、標籤、截止日
+    05-card-menu.css        卡片「更多」選單與其圖層
+    06-student.css          本週負荷、今日焦點、類型徽章、子任務、預估時長
+    07-retention.css        完成卡片剩餘保留天數
+    08-utilities.css        sr-only、鍵盤提示、篩選摘要、無障礙輔助
+  js/
+    00-config.js            版本號、APP_STATE、所有常數與標籤對照表
+    10-utils.js             日期、格式、正規化、跳脫、播報等純工具
+    20-storage.js           localStorage 讀寫、舊資料遷移、範例資料
+    30-history.js           快照、復原歷史、commitChange
+    40-cards.js             卡片 CRUD 與狀態流轉、WIP 上限
+    45-card-menu.js         「更多」選單的行為與分派
+    50-filters.js           篩選條件與過濾
+    60-render.js            看板渲染與統計
+    65-student.js           今日焦點、本週負荷、子任務勾選
+    68-retention.js         完成卡片保留期
+    70-board-events.js      拖曳與看板層級的點擊/鍵盤委派
+    80-modal.js             新增/編輯對話框、子任務編輯器
+    85-controls.js          搜尋/篩選/上限/清空等控制列行為
+    88-bulk.js              批量新增對話框
+    90-bootstrap.js         init():載入、綁定、啟動時序
+dsh-orchestration/
+  gates.sh                  靜態門禁(改為掃描整棵原始碼樹)
+  verify.sh                 全部驗證入口
+  tests/                    行為測試與無障礙/效能測試
+```
+
+載入順序即上表順序:`00-config` 先定義常數,其餘皆為函式宣告(會提升),
+最後由 `90-bootstrap.js` 呼叫 `init()`。
 
 ### 資料結構
 
@@ -353,7 +482,8 @@
 
 ### 核心模組
 
-單檔交付,所有模組以函數群組實作於 `index.html` 的單一 `<script>` 內(無需拆檔):
+各模組以函數群組實作,依上表拆成獨立檔案。模組之間**只透過同名全域函式**互相呼叫,
+不引入任何私有閉包或匯出物件(否則行為測試無法直接求值):
 
 1. **State Management**
    - `commitChange(mutator)` 統一「改動 → 存檔 → 重繪 → 記錄歷史」四步,避免四者不同步
@@ -467,10 +597,21 @@
 
 | 16 | 選單圖層(6 項):`.card.menu-open` 提升**卡片本身**層級、`.card-menu` 的 `z-index: 30` 保留、展開時加 class、收合時掃掉所有殘留 |
 | 17 | 完成卡片保留期(19 項):`RETENTION_DONE_DAYS = 15`、`completedAt` 進入/離開完成的維護、只挑 `done`、載入時補舊資料、不經 `commitChange`(不佔復原歷史)、載入/計時器/前景三個觸發點、清除早於復原基準、復原路徑過濾、剩餘天數顯示 |
+| 18 | 專案結構與版本(15 項):`index.html` 無內嵌 `<style>`/JS 實作、`src/css` 8 檔齊備、`src/js` 15 檔齊備、載入順序正確(00 在最前、90 在最後)、每個 js 檔獨立 `vm.Script` 編譯通過、`APP_VERSION` 單一來源、`index.html` 頁尾版本、`README.md` 版本、`PLAN.md` 標題版本、四處版本一致、`README.md` 存在且非空 |
 
 `body_of()` 輔助函數負責取出單一函數的區塊內容,讓 Gate 14/15 能檢查「某個函數內部」而非整個檔案。
 實作時踩到的坑:檔案是 CRLF 換行,`awk` 的 `/^    }$/` 結束樣式永遠匹配不到、
 範圍會一路吃到檔尾;因此必須先 `tr -d '\r'`,並用 `p > 0 &&` 守衛避免空行被誤判為函數起始行。
+
+**拆檔後的門禁策略**:重構前 Gate 的 51 處檢查全部是對 `index.html` 做 `grep`。拆檔後這些字串
+分散到 `src/css/*` 與 `src/js/*`,若繼續只掃 `index.html` 會全部變成假失敗。因此 `gates.sh` 改為:
+
+- `has()` 改為在「整棵原始碼樹」搜尋 —— 先以 `cat` 合併 `index.html` + 所有 `src/css/*` + 所有 `src/js/*`
+  成一份 `$SRC`,再對 `$SRC` 做原本的 `grep -qF`。這樣 51 處檢查的語意完全保留,不必逐條改寫。
+- `body_of()` 改為在 `$SRC` 上取函式區塊(函式在拆分後仍是完整的一段,不會被切斷)。
+- 只有「必須出現在 `index.html`」的檢查(HTML 骨架、`id` 清單)繼續針對 `index.html`。
+- Gate 4 的 `awk '/<script>/{flag=1}...'` 不再適用(已無內嵌腳本),改為對每個 `src/js/*.js`
+  分別執行 `new vm.Script()`,並額外檢查 `index.html` 的 `<script src>` 順序。
 
 ## 不做清單
 
@@ -486,23 +627,28 @@
 ## Write Scope
 
 ### 核心改動
-- `index.html` - 完整應用結構與內嵌 CSS/JS
+- `index.html` - 只剩語意標記與 `<link>` / `<script src>` 引用
+- `src/css/*.css` - 8 個樣式檔,依職責拆分
+- `src/js/*.js` - 15 個模組檔,依載入順序以數字前綴命名
 
-### 工單改動
-- (無 - 單檔案專案,所有邏輯由核心階段完成)
+### 文件
+- `README.md` - 專案說明、版本、功能、架構、開發指令
+- `PLAN.md` - 本文件
 
 ### 測試與 Gate
-- `dsh-orchestration/gates.sh` - 靜態門禁(17 個 Gate、115 項檢查)
+- `dsh-orchestration/gates.sh` - 靜態門禁(18 個 Gate、127 項檢查),掃描整棵原始碼樹
 - `dsh-orchestration/verify.sh` - 全部驗證入口,依序跑下列三階段並彙總結果
 - `dsh-orchestration/tests/behaviour-test.js` - 行為測試,以真實 Chromium(CDP)驅動 117 項檢查
 - `dsh-orchestration/tests/a11y-perf-test.js` - 無障礙與效能測試,9 項檢查
-- `test-data.json` - 測試用 60 張卡片資料(效能測試改由腳本即時產生 60 張卡片,此檔未建立)
 
 ## 風險與依賴
 
 ### 風險
 - **瀏覽器相容性**: 需確保主流瀏覽器(Chrome/Firefox/Safari/Edge 最近兩版本)支援
 - **localStorage 限制**: 約 5-10MB,足夠儲存數百張卡片
+- **拆檔後的全域命名**: 所有模組共用同一個全域詞法環境,名稱衝突會直接覆蓋。
+  因此每個檔案只宣告自己職責內的識別字,並由 Gate 18 檢查「同一名稱不得宣告兩次」。
+- **載入順序**: `00-config.js` 必須最先(常數),`90-bootstrap.js` 必須最後(呼叫 `init()`)。
 - **拖曳 API 差異**: 不同瀏覽器的 drag events 行為略有不同
 
 ### 依賴
@@ -511,9 +657,11 @@
 
 ## 交付形式
 
-- **模式**: `patch` (非 git repo)
-- **產物**: `index.html` (單一 HTML 檔案,包含所有 CSS/JS)
-- **測試**: `dsh-orchestration/gates.sh` 與測試資料
+- **模式**: git repository,推送到 `github.com/Spencer-F3D/my-check-note`(PRIVATE)
+- **版本**: `V1.0.0`,git tag `v1.0.0`
+- **產物**: `index.html` + `src/css/*` + `src/js/*` + `README.md` + `PLAN.md` + `dsh-orchestration/`
+- **使用方式**: 直接雙擊 `index.html`,無需伺服器、無需安裝、無需建置
+- **測試**: `bash dsh-orchestration/verify.sh` 一鍵跑完三階段
 
 ## 時程估計
 

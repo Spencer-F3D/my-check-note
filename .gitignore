@@ -1,9 +1,17 @@
+# 依賴與建置產物(本專案零依賴,這裡只是防止日後誤加)
 node_modules/
 dist/
+build/
+
+# 編輯器與作業系統
 .DS_Store
 Thumbs.db
+.idea/
+.vscode/
+
+# 日誌與暫存
 *.log
 .vite/
 coverage/
-.idea/
-.vscode/
+.gates-src.txt
+.gates-tmp.js
