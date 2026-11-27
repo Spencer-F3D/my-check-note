@@ -1,5 +1,5 @@
 #!/bin/bash
-# 週間任務看板 - 自動化驗證腳本
+# 學生任務看板 - 自動化驗證腳本
 #
 # 用法: bash dsh-orchestration/gates.sh [專案根目錄]
 # 結束碼: 0 = 全部通過, 1 = 有門禁失敗, 2 = 找不到可驗證的檔案
@@ -13,6 +13,8 @@ set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="${1:-$(dirname "$SCRIPT_DIR")}"
 INDEX="$ROOT_DIR/index.html"
+CSS_DIR="$ROOT_DIR/src/css"
+JS_DIR="$ROOT_DIR/src/js"
 
 PASS=0
 FAIL=0
@@ -24,7 +26,7 @@ RED=$'\033[0;31m'
 YELLOW=$'\033[1;33m'
 NC=$'\033[0m'
 
-echo "=== 週間任務看板 Gate 驗證 ==="
+echo "=== 學生任務看板 Gate 驗證 ==="
 echo "目標目錄: $ROOT_DIR"
 echo ""
 
@@ -34,8 +36,32 @@ pass() { echo -e "${GREEN}✓ PASS${NC} $1"; PASS=$((PASS + 1)); }
 fail() { echo -e "${RED}✗ FAIL${NC} $1"; FAIL=$((FAIL + 1)); FAILED_NAMES+=("$1"); }
 skip() { echo -e "${YELLOW}- SKIP${NC} $1"; SKIP=$((SKIP + 1)); }
 
-# has <固定字串> : index.html 是否包含該字串(固定字串比對, 不當正則解釋)
-has() { grep -qF -- "$1" "$INDEX"; }
+# 拆成多檔案後, CSS/JS 實作不再位於 index.html。為了讓 51 處既有檢查的
+# 語意完全不變, 這裡把所有原始碼合併成一份 $SRC 再比對:
+#   index.html + src/css/*.css + src/js/*.js
+# 只有「必須出現在 index.html」的檢查(HTML 骨架、DOM id)才繼續針對 $INDEX。
+SRC_FILE=""
+build_src() {
+  SRC_FILE="$(mktemp 2>/dev/null || echo "$ROOT_DIR/.gates-src.txt")"
+  cat "$INDEX" > "$SRC_FILE"
+  local f
+  for f in "$CSS_DIR"/*.css; do
+    [ -f "$f" ] || continue
+    cat "$f" >> "$SRC_FILE"
+    echo "" >> "$SRC_FILE"
+  done
+  for f in "$JS_DIR"/*.js; do
+    [ -f "$f" ] || continue
+    cat "$f" >> "$SRC_FILE"
+    echo "" >> "$SRC_FILE"
+  done
+}
+
+# has <固定字串> : 整棵原始碼樹是否包含該字串(固定字串比對, 不當正則解釋)
+has() { grep -qF -- "$1" "$SRC_FILE"; }
+
+# raw_has <固定字串> : 只比對 index.html(用於 HTML 骨架與 DOM id)
+raw_has() { grep -qF -- "$1" "$INDEX"; }
 
 # require_all <說明> <字串...> : 全部存在才 PASS
 require_all() {
@@ -69,12 +95,20 @@ forbid_all() {
   fi
 }
 
-# body_of <函數名> : 印出該函數的區塊內容。
-# 必須先 tr -d '\r' —— index.html 是 CRLF, 否則 /^    }$/ 永遠匹配不到,
-# awk 的範圍會一路吃到檔尾, 讓後面的檢查誤判。
+# body_of <函數名> : 印出該函數的完整區塊(含宣告行與結尾大括號)。
+#
+# 拆成多檔後, 每個函式都宣告在檔案最外層, 所以結尾一定是行首的 `}`。
+# 不能把 4 空白縮排的 `    }` 也當成結束條件 —— 函式內部的 if/for 區塊就是 4 空白,
+# 那會在函式還沒結束時就提早停住(例如 moveCard 的 WIP 檢查區塊)。
+#
+# 函式名用正則比對, 避免 `undo` 誤中 `updateUndoButton` 這類前綴相同的名字。
 body_of() {
-  tr -d '\r' < "$INDEX" |
-    awk -v fn="function $1" 'p = index($0, fn); p > 0 && p == match($0, /[^ ]/) { f = 1 } f { print } f && $0 == "    }" { exit }'
+  tr -d '\r' < "$SRC_FILE" |
+    awk -v name="$1" '
+      !f { if ($0 ~ ("^function[[:space:]]+" name "[[:space:]]*\\(")) f = 1; else next }
+      { print }
+      $0 == "}" { exit }
+    '
 }
 
 if [ ! -f "$INDEX" ]; then
@@ -82,11 +116,48 @@ if [ ! -f "$INDEX" ]; then
   exit 2
 fi
 
+if [ ! -d "$JS_DIR" ]; then
+  echo -e "${RED}GATE_ERROR 找不到 $JS_DIR exit=2${NC}"
+  exit 2
+fi
+
+build_src
+
 # ==================== Gate 1: HTML 結構完整性 ====================
 echo "[Gate 1] HTML 結構完整性"
-require_all "HTML 骨架完整" \
-  "<!DOCTYPE html>" "<html lang=" "</html>" \
+RAW_REQUIRED=(
+  "<!DOCTYPE html>" "<html lang=" "</html>"
   "<head>" "</head>" "<body>" "</body>" "<meta charset"
+)
+RAW_MISSING=()
+for s in "${RAW_REQUIRED[@]}"; do
+  raw_has "$s" || RAW_MISSING+=("$s")
+done
+if [ ${#RAW_MISSING[@]} -eq 0 ]; then
+  pass "HTML 骨架完整"
+else
+  fail "HTML 骨架不完整 (缺少: ${RAW_MISSING[*]})"
+fi
+
+# Gate 1b: 拆檔後 index.html 不得再有內嵌實作
+if raw_has "<style>" || raw_has "<script>"; then
+  fail "index.html 仍有內嵌 <style> 或 inline <script>(應全部移到 src/)"
+else
+  pass "index.html 不含内嵌 CSS/JS 實作"
+fi
+
+# Gate 1c: 所有引用都指向存在的檔案
+LINK_MISSING=0
+while IFS= read -r rel; do
+  [ -n "$rel" ] || continue
+  target="$ROOT_DIR/${rel#./}"
+  [ -f "$target" ] || { echo "    缺少檔案: $rel"; LINK_MISSING=$((LINK_MISSING + 1)); }
+done < <(grep -oE '(href|src)="\./src/[^"]+"' "$INDEX" | sed -E 's/.*="([^"]+)".*/\1/')
+if [ "$LINK_MISSING" -eq 0 ]; then
+  pass "index.html 引用的樣式與腳本檔案全部存在"
+else
+  fail "index.html 引用了 $LINK_MISSING 個不存在的檔案"
+fi
 
 # ==================== Gate 2: 必要 DOM 元素 ====================
 echo "[Gate 2] 必要 DOM 元素"
@@ -107,7 +178,7 @@ REQUIRED_IDS=(
 
 MISSING_IDS=()
 for id in "${REQUIRED_IDS[@]}"; do
-  has "id=\"$id\"" || MISSING_IDS+=("$id")
+  raw_has "id=\"$id\"" || MISSING_IDS+=("$id")
 done
 
 if [ ${#MISSING_IDS[@]} -eq 0 ]; then
@@ -120,8 +191,14 @@ fi
 echo "[Gate 3] 三欄看板(待確認欄已移除)"
 forbid_all "不再有 review 欄位或計數器" \
   "data-status=\"review\"" "list-review" "count-review" "stat-review"
-require_all "三欄 DOM 完整" \
-  "data-status=\"todo\"" "data-status=\"inProgress\"" "data-status=\"done\""
+for s in "data-status=\"todo\"" "data-status=\"inProgress\"" "data-status=\"done\""; do
+  raw_has "$s" || MISSING_COLS="${MISSING_COLS:-} $s"
+done
+if [ -z "${MISSING_COLS:-}" ]; then
+  pass "三欄 DOM 完整"
+else
+  fail "三欄 DOM 不完整 (缺少:${MISSING_COLS})"
+fi
 
 if has "grid-template-columns: repeat(3, 1fr)"; then
   pass "看板版面為三欄"
@@ -134,11 +211,15 @@ echo "[Gate 4] JavaScript 語法檢查"
 CONST_ORDER_AND_LABELS=0
 has "const STATUS_ORDER = ['todo', 'inProgress', 'done']" && CONST_ORDER_AND_LABELS=1
 
-TMP_JS="$(mktemp 2>/dev/null || echo "$ROOT_DIR/.gates-tmp.js")"
-# 取出唯一的 <script> 區塊內容(第一個開標籤之後, 到最後一個 <\/script> 之前)
-awk '/<script>/{flag=1;next}/<\/script>/{flag=0}flag' "$INDEX" > "$TMP_JS"
+# 拆成多檔後, 每個 src/js/*.js 都要能獨立解析。
+# 逐檔編譯比合併後再編譯更有價值: 出錯時能直接指出是哪一個檔案。
+JS_FILES=()
+for f in "$JS_DIR"/*.js; do
+  [ -f "$f" ] || continue
+  JS_FILES+=("$f")
+done
 
-if [ ! -s "$TMP_JS" ]; then
+if [ ${#JS_FILES[@]} -eq 0 ]; then
   fail "找不到可檢查的 JavaScript 程式碼"
 else
   NODE_BIN=""
@@ -150,15 +231,21 @@ else
 
   if [ -n "$NODE_BIN" ]; then
     # 用 V8 編譯器做真正的語法檢查(比 grep 關鍵字可靠得多)
-    if "$NODE_BIN" -e '
+    JS_BAD=0
+    for f in "${JS_FILES[@]}"; do
+      if ! "$NODE_BIN" -e '
 const fs = require("fs"), vm = require("vm");
 const code = fs.readFileSync(process.argv[1], "utf8");
-try { new vm.Script(code, { filename: "index.html" }); }
-catch (e) { console.error(e.message); process.exit(1); }
-' "$TMP_JS" 2>&1; then
-      pass "JavaScript 語法正確 (node vm.Script 編譯通過)"
+try { new vm.Script(code, { filename: process.argv[2] }); }
+catch (e) { console.error(process.argv[2] + ": " + e.message); process.exit(1); }
+' "$f" "$(basename "$f")" 2>&1; then
+        JS_BAD=$((JS_BAD + 1))
+      fi
+    done
+    if [ "$JS_BAD" -eq 0 ]; then
+      pass "全部 ${#JS_FILES[@]} 個 JavaScript 檔案語法正確 (逐檔 vm.Script 編譯通過)"
     else
-      fail "JavaScript 有語法錯誤"
+      fail "有 $JS_BAD 個 JavaScript 檔案語法錯誤"
     fi
   else
     skip "找不到 node, 無法做語法檢查"
@@ -177,8 +264,6 @@ else
   fail "缺少 LEGACY_STATUS_MAP, 舊資料的 review 卡片會遺失"
 fi
 
-[ -f "$TMP_JS" ] && rm -f "$TMP_JS"
-
 # ==================== Gate 5: 核心功能函數 ====================
 echo "[Gate 5] 核心功能函數"
 REQUIRED_FUNCTIONS=(
@@ -195,7 +280,7 @@ REQUIRED_FUNCTIONS=(
 
 MISSING_FUNCS=()
 for fn in "${REQUIRED_FUNCTIONS[@]}"; do
-  grep -qE "function[[:space:]]+$fn[[:space:]]*\(" "$INDEX" || MISSING_FUNCS+=("$fn")
+  grep -qE "function[[:space:]]+$fn[[:space:]]*\(" "$SRC_FILE" || MISSING_FUNCS+=("$fn")
 done
 
 if [ ${#MISSING_FUNCS[@]} -eq 0 ]; then
@@ -217,7 +302,7 @@ else
 fi
 
 # 卡片的 aria-label 是動態組出來的(多行 setAttribute), 用 node 檢查較準
-if grep -qF "'aria-label'" "$INDEX"; then
+if grep -qF "'aria-label'" "$SRC_FILE"; then
   pass "卡片有動態 aria-label"
 else
   fail "卡片缺少動態 aria-label"
@@ -225,7 +310,7 @@ fi
 
 # ==================== Gate 7: 回應式設計 ====================
 echo "[Gate 7] 回應式設計"
-MEDIA_COUNT=$(grep -cF "@media" "$INDEX")
+MEDIA_COUNT=$(grep -cF "@media" "$SRC_FILE")
 if [ "$MEDIA_COUNT" -ge 2 ]; then
   pass "包含 $MEDIA_COUNT 個回應式斷點"
 else
@@ -254,7 +339,7 @@ else
   fail "缺少預設 wipLimit: 3"
 fi
 
-if grep -qF "Math.min(20, Math.max(1, parsed))" "$INDEX"; then
+if grep -qF "Math.min(20, Math.max(1, parsed))" "$SRC_FILE"; then
   pass "WIP 上限輸入被夾在 1..20"
 else
   fail "WIP 上限輸入沒有範圍限制"
@@ -274,7 +359,7 @@ fi
 
 # 日期必須用本地時區, 不能用 toISOString (UTC)。
 # 註解裡提到 toISOString 不算違規, 所以先去掉整行註解再檢查。
-if sed 's://.*::' "$INDEX" | grep -qF "toISOString"; then
+if sed 's://.*::' "$SRC_FILE" | grep -qF "toISOString"; then
   fail "程式碼仍使用 toISOString(UTC 日期, 會誤判逾期)"
 else
   pass "日期使用本地時區(未使用 toISOString)"
@@ -313,7 +398,7 @@ fi
 
 # 卡片內容必須經過 escapeHtml 才插入 innerHTML。
 # 用 -o 計算「呼叫次數」(同一行可能呼叫多次), 再扣掉定義那一行。
-ESCAPED=$(grep -oF "escapeHtml(" "$INDEX" | wc -l | tr -d ' ')
+ESCAPED=$(grep -oF "escapeHtml(" "$SRC_FILE" | wc -l | tr -d ' ')
 ESCAPED=$((ESCAPED - 1))
 if [ "$ESCAPED" -ge 5 ]; then
   pass "卡片內容經 escapeHtml 轉義 ($ESCAPED 處呼叫)"
@@ -333,32 +418,32 @@ echo ""
 echo "--- Gate 13: 卡片「更多」選單 ---"
 
 # 每張卡片都要有「更多」按鈕, 且要有無障礙名稱。
-if grep -qF "card-menu-btn" "$INDEX"; then
+if grep -qF "card-menu-btn" "$SRC_FILE"; then
   pass "卡片有「更多」按鈕 (card-menu-btn)"
 else
   fail "找不到「更多」按鈕 (card-menu-btn)"
 fi
 
-if grep -qF "aria-haspopup" "$INDEX" && grep -qF 'aria-haspopup="menu"' "$INDEX"; then
+if grep -qF "aria-haspopup" "$SRC_FILE" && grep -qF 'aria-haspopup="menu"' "$SRC_FILE"; then
   pass "按鈕宣告 aria-haspopup=\"menu\""
 else
   fail "按鈕缺少 aria-haspopup=\"menu\""
 fi
 
 # aria-expanded 必須「同時」有 true 與 false 兩種寫入, 否則只是靜態屬性。
-if grep -qF "aria-expanded', 'false'" "$INDEX" && grep -qF "aria-expanded', 'true'" "$INDEX"; then
+if grep -qF "aria-expanded', 'false'" "$SRC_FILE" && grep -qF "aria-expanded', 'true'" "$SRC_FILE"; then
   pass "aria-expanded 會隨開合同步更新"
 else
   fail "aria-expanded 沒有同步更新(只寫死一種值)"
 fi
 
-if grep -qF 'role="menu"' "$INDEX" && grep -qF 'role="menuitem"' "$INDEX"; then
+if grep -qF 'role="menu"' "$SRC_FILE" && grep -qF 'role="menuitem"' "$SRC_FILE"; then
   pass "選單使用 role=menu / role=menuitem"
 else
   fail "選單缺少 menu/menuitem 角色"
 fi
 
-if grep -qF "setAttribute('aria-label', '更多操作:'" "$INDEX"; then
+if grep -qF "setAttribute('aria-label', '更多操作:'" "$SRC_FILE"; then
   pass "「更多」按鈕有無障礙名稱"
 else
   fail "「更多」按鈕缺少無障礙名稱"
@@ -367,7 +452,7 @@ fi
 # 四個必要操作, 缺一不可。
 G13_MISSING=""
 for act in edit duplicate delete; do
-  if ! grep -qF "data-action=\"$act\"" "$INDEX"; then
+  if ! grep -qF "data-action=\"$act\"" "$SRC_FILE"; then
     G13_MISSING="$G13_MISSING $act"
   fi
 done
@@ -379,15 +464,15 @@ fi
 
 # 「移動到」: 選單項目由 STATUS_ORDER 迴圈產生, 因此要同時確認
 # (a) 有產生 move:* 項目 (b) STATUS_ORDER 真的含三個欄位。
-if grep -qF "data-action=\"move:'" "$INDEX"; then
+if grep -qF "data-action=\"move:'" "$SRC_FILE"; then
   G13_MOVE_OK=1
 else
   G13_MOVE_OK=0
 fi
 G13_STATUS_TODO=0; G13_STATUS_PROG=0; G13_STATUS_DONE=0
-grep -qF "'todo', 'inProgress', 'done'" "$INDEX" && G13_STATUS_TODO=1
-grep -qF "STATUS_LABELS = { todo:" "$INDEX" && G13_STATUS_PROG=1
-grep -qF "done: '完成'" "$INDEX" && G13_STATUS_DONE=1
+grep -qF "'todo', 'inProgress', 'done'" "$SRC_FILE" && G13_STATUS_TODO=1
+grep -qF "STATUS_LABELS = { todo:" "$SRC_FILE" && G13_STATUS_PROG=1
+grep -qF "done: '完成'" "$SRC_FILE" && G13_STATUS_DONE=1
 if [ "$G13_MOVE_OK" = "1" ] && [ "$G13_STATUS_TODO" = "1" ] \
    && [ "$G13_STATUS_PROG" = "1" ] && [ "$G13_STATUS_DONE" = "1" ]; then
   pass "選單可移到任一欄位 (todo/inProgress/done)"
@@ -396,15 +481,15 @@ else
 fi
 
 # 「設為優先順序」: 同樣由陣列迴圈產生, 確認三種都在。
-if grep -qF "data-action=\"priority:'" "$INDEX"; then
+if grep -qF "data-action=\"priority:'" "$SRC_FILE"; then
   G13_PRI_OK=1
 else
   G13_PRI_OK=0
 fi
 G13_PRI_LIST=0
-grep -qF "['high', 'medium', 'low']" "$INDEX" && G13_PRI_LIST=1
+grep -qF "['high', 'medium', 'low']" "$SRC_FILE" && G13_PRI_LIST=1
 G13_PRI_LABELS=0
-grep -qF "PRIORITY_LABELS = { high: '高', medium: '中', low: '低' }" "$INDEX" && G13_PRI_LABELS=1
+grep -qF "PRIORITY_LABELS = { high: '高', medium: '中', low: '低' }" "$SRC_FILE" && G13_PRI_LABELS=1
 if [ "$G13_PRI_OK" = "1" ] && [ "$G13_PRI_LIST" = "1" ] && [ "$G13_PRI_LABELS" = "1" ]; then
   pass "選單可設為高/中/低優先順序"
 else
@@ -412,28 +497,28 @@ else
 fi
 
 # 點擊按鈕必須阻止冒泡, 否則會同時觸發「選取卡片」。
-if grep -qF "e.stopPropagation();" "$INDEX"; then
+if grep -qF "e.stopPropagation();" "$SRC_FILE"; then
   pass "選單點擊有 stopPropagation, 不會誤觸卡片選取"
 else
   fail "選單點擊沒有阻止冒泡, 會誤觸卡片選取"
 fi
 
 # 選單必須有明確的圖層與定位, 而且不能被卡片裁切。
-if grep -qF "position: absolute;" "$INDEX" && grep -qF "z-index: 30;" "$INDEX"; then
+if grep -qF "position: absolute;" "$SRC_FILE" && grep -qF "z-index: 30;" "$SRC_FILE"; then
   pass "選單有 absolute 定位與 z-index, 不會被卡片裁切"
 else
   fail "選單缺少定位/z-index, 可能被裁切或壓在其他內容下"
 fi
 
 # 選單的開啟狀態必須在重繪時重置, 否則會殘留 aria-expanded="true"
-if grep -qF "openMenuCardId = null;" "$INDEX"; then
+if grep -qF "openMenuCardId = null;" "$SRC_FILE"; then
   pass "重繪時會重置選單狀態"
 else
   fail "重繪時沒有重置選單狀態, aria-expanded 會殘留"
 fi
 
 # 選單內的變更必須走 commitChange, 才能被 Ctrl+Z 救回。
-if grep -qF "function setPriority" "$INDEX" && grep -qF "function duplicateCard" "$INDEX"; then
+if grep -qF "function setPriority" "$SRC_FILE" && grep -qF "function duplicateCard" "$SRC_FILE"; then
   COMMIT_IN_SETPRI=$(body_of setPriority | grep -cF "commitChange")
   COMMIT_IN_DUP=$(body_of duplicateCard | grep -cF "commitChange")
   if [ "$COMMIT_IN_SETPRI" -ge 1 ] && [ "$COMMIT_IN_DUP" -ge 1 ]; then
@@ -453,14 +538,14 @@ else
 fi
 
 # 目前狀態/目前優先順序的項目要停用
-if grep -qF "disabled aria-disabled=\"true\"" "$INDEX"; then
+if grep -qF "disabled aria-disabled=\"true\"" "$SRC_FILE"; then
   pass "目前狀態/優先順序的選單項目會停用"
 else
   fail "選單未停用目前狀態, 會產生無效操作"
 fi
 
 # Esc 要先關選單, 再關對話框
-if awk '/openMenuCardId/' "$INDEX" | grep -qF "openMenuCardId"; then
+if awk '/openMenuCardId/' "$SRC_FILE" | grep -qF "openMenuCardId"; then
   pass "Esc 處理有納入選單狀態"
 else
   fail "Esc 沒有處理選單, 會與對話框關閉衝突"
@@ -595,7 +680,7 @@ else
   fail "勾選子任務沒有走 commitChange, 無法復原"
 fi
 
-if has "e.stopPropagation();" && awk '/const subtaskRow/,/return;/' "$INDEX" | grep -qF "stopPropagation"; then
+if has "e.stopPropagation();" && awk '/const subtaskRow/,/return;/' "$SRC_FILE" | grep -qF "stopPropagation"; then
   pass "子任務勾選有阻止冒泡, 不會誤觸卡片選取"
 else
   fail "子任務勾選可能冒泡成卡片選取"
@@ -734,7 +819,7 @@ else
 fi
 
 # --- 15.6 舊資料相容 ---
-if tr -d '\r' < "$INDEX" | grep -qF "card.registered = card.type === 'contest'"; then
+if tr -d '\r' < "$SRC_FILE" | grep -qF "card.registered = card.type === 'contest'"; then
   pass "舊資料的比賽卡片視為已報名載入, 不會消失"
 else
   fail "舊資料的比賽卡片沒有相容處理"
@@ -747,7 +832,7 @@ else
   fail "儲存資料中的未報名比賽會重新回到看板"
 fi
 
-if tr -d '\r' < "$INDEX" | grep -qF "skipped-unregistered"; then
+if tr -d '\r' < "$SRC_FILE" | grep -qF "skipped-unregistered"; then
   pass "被略過的未報名比賽會另存備份, 不靜默刪除資料"
 else
   fail "被略過的未報名比賽沒有備份, 使用者的資料會消失"
@@ -771,14 +856,14 @@ echo ""
 echo "--- Gate 16: 選單層級(AC-21) ---"
 
 # --- 16.1 選單展開時提升卡片本身的層級 ---
-if has ".card.menu-open {" && grep -qF "z-index: 40;" "$INDEX"; then
+if has ".card.menu-open {" && grep -qF "z-index: 40;" "$SRC_FILE"; then
   pass "選單展開時提升卡片本身的堆疊層級"
 else
   fail "缺少 .card.menu-open 的層級提升, 選單會被下方卡片遮蓋"
 fi
 
 # --- 16.2 選單本身的 z-index 仍保留 ---
-if grep -qF "z-index: 30;" "$INDEX"; then
+if grep -qF "z-index: 30;" "$SRC_FILE"; then
   pass "選單自身的 z-index 仍存在"
 else
   fail "選單自身的 z-index 被移除"
@@ -786,7 +871,7 @@ fi
 
 # --- 16.3 提升的是父層而不是子層 ---
 # 若只把 .card-menu 的 z-index 調高而不提升 .card, 這個問題不可能修好
-if grep -qF ".card.menu-open {" "$INDEX" && grep -qF "position: relative;" "$INDEX"; then
+if grep -qF ".card.menu-open {" "$SRC_FILE" && grep -qF "position: relative;" "$SRC_FILE"; then
   pass "被提升的是卡片本身(父層), 不是選單子層"
 else
   fail "父層堆疊未被提升, 子層 z-index 再高也無效"
@@ -915,8 +1000,10 @@ else
 fi
 
 # --- 17.8 清除必須早於復原基準, 否則基準含著過期卡片 ---
-PURGE_LINE=$(tr -d '\r' < "$INDEX" | grep -n "retentionPurgedAtLoad = purgeExpiredDoneCards" | head -1 | cut -d: -f1)
-RESET_LINE=$(tr -d '\r' < "$INDEX" | grep -n "^      resetHistory();" | head -1 | cut -d: -f1)
+# 兩者都在 src/js/90-bootstrap.js 的 init() 內;用 $SRC_FILE 的行號比序仍然有效
+# (合併時各檔依序附加, 檔案之間不會穿插)。縮排可能是 2 或 6 空白, 用 ^ * 容錯。
+PURGE_LINE=$(tr -d '\r' < "$SRC_FILE" | grep -n "retentionPurgedAtLoad = purgeExpiredDoneCards" | head -1 | cut -d: -f1)
+RESET_LINE=$(tr -d '\r' < "$SRC_FILE" | grep -n "^ *resetHistory();" | head -1 | cut -d: -f1)
 if [ -n "$PURGE_LINE" ] && [ -n "$RESET_LINE" ] && [ "$PURGE_LINE" -lt "$RESET_LINE" ]; then
   pass "載入時的清除發生在建立復原基準之前"
 else
@@ -941,6 +1028,142 @@ if body_of renderCard | grep -qF "formatRetention"; then
   pass "完成卡片上會顯示還剩幾天自動清除"
 else
   fail "renderCard 沒有輸出保留期說明"
+fi
+
+# ==================== Gate 18: 專案結構與版本一致性 ====================
+echo "[Gate 18] 專案結構與版本一致性"
+
+# --- 18.1 目錄齊備 ---
+EXPECTED_CSS=(01-reset 02-layout 03-components 04-card 05-card-menu 06-student 07-retention 08-utilities)
+EXPECTED_JS=(00-config 10-utils 20-storage 30-history 40-cards 45-card-menu 50-filters 60-render 65-student 68-retention 70-board-events 80-modal 85-controls 88-bulk 90-bootstrap)
+
+CSS_MISSING=()
+for name in "${EXPECTED_CSS[@]}"; do
+  [ -f "$CSS_DIR/$name.css" ] || CSS_MISSING+=("$name.css")
+done
+if [ ${#CSS_MISSING[@]} -eq 0 ]; then
+  pass "src/css 的 ${#EXPECTED_CSS[@]} 個樣式檔齊備"
+else
+  fail "缺少樣式檔: ${CSS_MISSING[*]}"
+fi
+
+JS_MISSING=()
+for name in "${EXPECTED_JS[@]}"; do
+  [ -f "$JS_DIR/$name.js" ] || JS_MISSING+=("$name.js")
+done
+if [ ${#JS_MISSING[@]} -eq 0 ]; then
+  pass "src/js 的 ${#EXPECTED_JS[@]} 個腳本檔齊備"
+else
+  fail "缺少腳本檔: ${JS_MISSING[*]}"
+fi
+
+# --- 18.2 index.html 不得殘留內嵌實作(已在 Gate 1b 驗過, 這裡再從「標籤數」確認) ---
+STYLE_TAGS=$(grep -cF "<style" "$INDEX")
+INLINE_SCRIPTS=$(grep -oE '<script[^>]*>' "$INDEX" | grep -vc 'src=')
+if [ "$STYLE_TAGS" -eq 0 ] && [ "$INLINE_SCRIPTS" -eq 0 ]; then
+  pass "index.html 沒有任何內嵌 <style> 或 inline <script>"
+else
+  fail "index.html 仍有 $STYLE_TAGS 個 <style> 與 $INLINE_SCRIPTS 個 inline <script>"
+fi
+
+# --- 18.3 載入順序: 00-config 最先、90-bootstrap 最後 ---
+FIRST_JS=$(grep -oE 'src="\./src/js/[^"]+"' "$INDEX" | head -1 | sed -E 's/.*js\/(.*)"/\1/')
+LAST_JS=$(grep -oE 'src="\./src/js/[^"]+"' "$INDEX" | tail -1 | sed -E 's/.*js\/(.*)"/\1/')
+if [ "$FIRST_JS" = "00-config.js" ] && [ "$LAST_JS" = "90-bootstrap.js" ]; then
+  pass "腳本載入順序正確(00-config 最先、90-bootstrap 最後)"
+else
+  fail "腳本載入順序不對(第一個=$FIRST_JS, 最後一個=$LAST_JS)"
+fi
+
+# 15 個腳本標籤、8 個樣式標籤
+SCRIPT_TAGS=$(grep -cE '<script src="\./src/js/' "$INDEX")
+LINK_TAGS=$(grep -cE '<link rel="stylesheet" href="\./src/css/' "$INDEX")
+if [ "$SCRIPT_TAGS" -eq "${#EXPECTED_JS[@]}" ] && [ "$LINK_TAGS" -eq "${#EXPECTED_CSS[@]}" ]; then
+  pass "index.html 引用 ${LINK_TAGS} 個樣式與 ${SCRIPT_TAGS} 個腳本, 數量與檔案一致"
+else
+  fail "引用數量不符(樣式 $LINK_TAGS/${#EXPECTED_CSS[@]}, 腳本 $SCRIPT_TAGS/${#EXPECTED_JS[@]})"
+fi
+
+# --- 18.4 APP_VERSION 單一來源 ---
+VERSION_DEF_COUNT=$(grep -rhoE "^const APP_VERSION = '[^']+';" "$JS_DIR" | wc -l | tr -d ' ')
+APP_VERSION_VALUE=$(grep -rhoE "^const APP_VERSION = '[^']+';" "$JS_DIR" | head -1 | sed -E "s/.*'([^']+)'.*/\1/")
+if [ "$VERSION_DEF_COUNT" -eq 1 ] && [ -n "$APP_VERSION_VALUE" ]; then
+  pass "APP_VERSION 只有一個定義處(目前 $APP_VERSION_VALUE)"
+else
+  fail "APP_VERSION 定義了 $VERSION_DEF_COUNT 次(必須恰好 1 次)"
+fi
+
+if grep -rqE "^const APP_VERSION" "$JS_DIR/00-config.js"; then
+  pass "APP_VERSION 定義在 00-config.js(最早載入, 其他檔都能看到)"
+else
+  fail "APP_VERSION 不在 00-config.js"
+fi
+
+# --- 18.5 四處版本一致: 00-config.js / index.html / README.md / PLAN.md ---
+if [ -z "$APP_VERSION_VALUE" ]; then
+  fail "無法取得 APP_VERSION, 跳過版本一致性比對"
+else
+  HTML_VER=$(grep -oE 'id="appVersion">V[0-9]+\.[0-9]+\.[0-9]+' "$INDEX" | sed -E 's/.*>V//')
+  README_VER=$(grep -oE 'V[0-9]+\.[0-9]+\.[0-9]+' "$ROOT_DIR/README.md" 2>/dev/null | head -1 | sed -E 's/^V//')
+  PLAN_VER=$(grep -oE 'V[0-9]+\.[0-9]+\.[0-9]+' "$ROOT_DIR/PLAN.md" 2>/dev/null | head -1 | sed -E 's/^V//')
+
+  if [ "$HTML_VER" = "$APP_VERSION_VALUE" ]; then
+    pass "index.html 頁尾版本 V$HTML_VER 與 APP_VERSION 一致"
+  else
+    fail "index.html 頁尾版本是 '$HTML_VER', 應為 $APP_VERSION_VALUE"
+  fi
+
+  if [ "$README_VER" = "$APP_VERSION_VALUE" ]; then
+    pass "README.md 版本 V$README_VER 與 APP_VERSION 一致"
+  else
+    fail "README.md 版本是 '$README_VER', 應為 $APP_VERSION_VALUE"
+  fi
+
+  if [ "$PLAN_VER" = "$APP_VERSION_VALUE" ]; then
+    pass "PLAN.md 版本 V$PLAN_VER 與 APP_VERSION 一致"
+  else
+    fail "PLAN.md 版本是 '$PLAN_VER', 應為 $APP_VERSION_VALUE"
+  fi
+fi
+
+# --- 18.6 README.md 存在且非空 ---
+if [ -s "$ROOT_DIR/README.md" ]; then
+  README_LINES=$(wc -l < "$ROOT_DIR/README.md" | tr -d ' ')
+  pass "README.md 存在($README_LINES 行)"
+else
+  fail "README.md 不存在或是空的"
+fi
+
+# --- 18.7 同一個名稱不得在兩個檔案宣告兩次 ---
+# 只比對頂層 function / const / let 宣告, 抓出「檔案名前綴 + 名稱」後統計重複。
+DUP_DECLS=$(
+  for f in "$JS_DIR"/*.js; do
+    [ -f "$f" ] || continue
+    grep -oE '^(function [A-Za-z_$][A-Za-z0-9_$]*|const [A-Za-z_$][A-Za-z0-9_$]*|let [A-Za-z_$][A-Za-z0-9_$]*)' "$f" |
+      sed -E 's/^(function|const|let) //'
+  done | sort | uniq -d
+)
+if [ -z "$DUP_DECLS" ]; then
+  pass "沒有重複宣告的頂層名稱(拆檔後不會互相覆蓋)"
+else
+  fail "有重複宣告的名稱: $(echo $DUP_DECLS)"
+fi
+
+# --- 18.8 每個檔案都有檔頭註解 ---
+NO_HEADER=0
+for f in "$JS_DIR"/*.js "$CSS_DIR"/*.css; do
+  [ -f "$f" ] || continue
+  head -1 "$f" | grep -qE '^(/\*|//)' || NO_HEADER=$((NO_HEADER + 1))
+done
+if [ "$NO_HEADER" -eq 0 ]; then
+  pass "每個原始碼檔都有檔頭註解"
+else
+  fail "有 $NO_HEADER 個檔案沒有檔頭註解"
+fi
+
+# 移除合併暫存檔(mktemp 開的檔在 /tmp, 不屬於專案, 一併清掉)
+if [ -n "$SRC_FILE" ] && [ -f "$SRC_FILE" ]; then
+  rm -f "$SRC_FILE"
 fi
 
 # ==================== 總結 ====================

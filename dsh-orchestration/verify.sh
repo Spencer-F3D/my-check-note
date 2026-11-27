@@ -40,9 +40,10 @@ run_stage() {
   fi
 }
 
-run_stage "1/3 靜態門禁 (gates.sh)" bash dsh-orchestration/gates.sh
-run_stage "2/3 行為測試 (117 項)" "$NODE" dsh-orchestration/tests/behaviour-test.js
-run_stage "3/3 無障礙與效能 (9 項)" "$NODE" dsh-orchestration/tests/a11y-perf-test.js
+# 項數標籤只是給人看的提示, 實際數字由各階段自己印出來。
+run_stage "1/3 靜態門禁 (gates.sh, 18 個 Gate)" bash dsh-orchestration/gates.sh
+run_stage "2/3 行為測試 (behaviour-test.js, 117 項)" "$NODE" dsh-orchestration/tests/behaviour-test.js
+run_stage "3/3 無障礙與效能 (a11y-perf-test.js, 9 項)" "$NODE" dsh-orchestration/tests/a11y-perf-test.js
 
 echo ""
 echo "=============================================================="
