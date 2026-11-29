@@ -12,6 +12,12 @@ const PORT = 9491;
 const LIVE = process.env.LIVE_URL || 'https://spencer-f3d.github.io/my-check-note/';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// 期望版本號從單一來源讀,不要寫死在這裡(升版就會假失敗)。
+const fs = require('fs');
+const CONFIG = path.resolve(__dirname, '..', '..', 'src', 'js', '00-config.js');
+const EXPECTED_VERSION = (fs.readFileSync(CONFIG, 'utf8')
+  .match(/const APP_VERSION = '([^']+)'/) || [])[1];
+
 const SIZES = [
   ['手機 320', 320, 568, true], ['手機 375', 375, 667, true],
   ['手機 390', 390, 844, true], ['手機 430', 430, 932, true],
@@ -92,7 +98,8 @@ const SIZES = [
     errorText: document.body.innerText.indexOf('ERR_') >= 0,
   })`);
   const b = JSON.parse(base);
-  check('線上版本號為 V1.1.0', b.version === 'V1.1.0', b.version);
+  check(`線上版本號與原始碼一致 (V${EXPECTED_VERSION})`,
+    b.version === 'V' + EXPECTED_VERSION, b.version);
   check('9 個樣式表全部載入且有規則(含 09-responsive)',
     b.css === 9 && b.sheetsOk && b.responsiveLoaded, { css: b.css, sheetsOk: b.sheetsOk, resp: b.responsiveLoaded });
   check('三欄與範例卡片正常渲染', b.columns === 3 && b.cards === 5, { columns: b.columns, cards: b.cards });
