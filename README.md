@@ -7,9 +7,21 @@
 
 ---
 
+## 線上版本
+
+**https://spencer-f3d.github.io/my-check-note/**
+
+直接在瀏覽器打開就能用，手機、平板、桌機都適用，不需要安裝任何東西。
+資料同樣只存在你自己的瀏覽器裡。
+
+---
+
 ## 快速開始
 
-直接用瀏覽器打開 `index.html` 就能用。不需要伺服器、不需要安裝、不需要建置。
+兩種用法都行：
+
+1. **線上下載即用** —— 開啟上面的網址。
+2. **本機使用** —— 直接用瀏覽器打開 `index.html`。不需要伺服器、不需要安裝、不需要建置。
 
 ```
 雙擊 index.html
@@ -78,7 +90,7 @@ bash dsh-orchestration/verify.sh
 
 ```
 index.html                 只剩語意標記與資源引用
-src/css/*.css              8 個樣式檔,依職責拆分
+src/css/*.css              9 個樣式檔,依職責拆分(09 為響應式與觸控)
 src/js/*.js                15 個模組檔,依載入順序以數字前綴命名
 dsh-orchestration/         門禁與測試
   gates.sh                 18 個 Gate 的靜態檢查
@@ -105,7 +117,7 @@ dsh-orchestration/         門禁與測試
 
 `index.html` 的 `<link>` 與 `<script src>` 順序就是載入順序：
 
-- CSS：`01-reset` → `08-utilities`（層疊結果依賴此順序）
+- CSS：`01-reset` → `09-responsive`（層疊結果依賴此順序；09 必須最後載入）
 - JS：`00-config`（常數）→ … → `90-bootstrap`（呼叫 `init()`）
 
 每個檔案只宣告自己職責內的識別字，同名宣告會直接覆蓋（classic script 共用全域詞法環境）。

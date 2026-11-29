@@ -107,8 +107,48 @@ select:focus {
   padding: 1.5rem;
   max-width: 500px;
   width: 100%;
+  /* dvh 會隨行動瀏覽器的網址列收合而變化;vh 在 iOS 上偏大,
+     導致對話框底部(含送出鍵)被推出視窗。先用 vh 當後備,再以 dvh 覆蓋。 */
   max-height: 90vh;
+  max-height: 90dvh;
   overflow-y: auto;
+  /* 讓對話框自己成為捲動容器,捲動時不會連頁面一起捲。 */
+  overscroll-behavior: contain;
+}
+
+/* 對話框在「內容比視窗高」時的通病:
+   .form-actions 在捲到最底部才會出現,使用者會以為「沒有送出鍵」。
+   修法是把按鈕區黏在對話框底部,內容在中間捲動。
+   觸控裝置一律套用(手機與平板都會遇到),滑鼠環境只在矮視窗套用。
+   條件同時寫 max-width: 1024px 當後備:有些環境(模擬器、舊版瀏覽器)
+   不會回報 pointer 能力,只靠 pointer 查詢會讓這些裝置漏掉。
+   1280px 以上的桌機維持原本版型不變。 */
+@media (pointer: coarse), (max-width: 1024px), (max-height: 620px) {
+  .modal {
+    padding: 0.5rem;
+  }
+
+  .modal-content {
+    max-height: calc(100dvh - 1rem);
+    padding: 1rem;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .modal-header {
+    margin-bottom: 0.75rem;
+    flex: none;
+  }
+
+  .form-actions {
+    position: sticky;
+    bottom: 0;
+    margin-top: 0.75rem;
+    padding-top: 0.75rem;
+    background: white;
+    border-top: 1px solid #e2e8f0;
+    flex: none;
+  }
 }
 
 .modal-header {
@@ -205,6 +245,7 @@ textarea.form-input {
   margin-top: 0.5rem;
   font-size: 0.875rem;
   display: none;
+  overflow-wrap: break-word;
 }
 
 .wip-limit-warning.active {
@@ -217,6 +258,9 @@ textarea.form-input {
   gap: 0.4rem;
   font-size: 0.875rem;
   color: #4a5568;
+  /* 320px 時「進行中上限」+ 數字框可能撐破控制列 */
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .wip-input {

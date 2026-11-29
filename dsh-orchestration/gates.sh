@@ -1034,7 +1034,7 @@ fi
 echo "[Gate 18] 專案結構與版本一致性"
 
 # --- 18.1 目錄齊備 ---
-EXPECTED_CSS=(01-reset 02-layout 03-components 04-card 05-card-menu 06-student 07-retention 08-utilities)
+EXPECTED_CSS=(01-reset 02-layout 03-components 04-card 05-card-menu 06-student 07-retention 08-utilities 09-responsive)
 EXPECTED_JS=(00-config 10-utils 20-storage 30-history 40-cards 45-card-menu 50-filters 60-render 65-student 68-retention 70-board-events 80-modal 85-controls 88-bulk 90-bootstrap)
 
 CSS_MISSING=()

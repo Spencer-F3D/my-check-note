@@ -111,7 +111,8 @@
   font-size: 0.8125rem;
   color: #4a5568;
   margin-bottom: 0.25rem;
-  word-wrap: break-word;
+  /* 長網址或無空白字串會撐破卡片,這比排版本身更容易讓手機橫向捲動 */
+  overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
 

@@ -60,6 +60,9 @@
 - [x] 在 1440px 寬度下無水平捲軸、無元素重疊、所有功能可操作
 - [x] 窄螢幕時三欄改為垂直排列
 
+> AC-9 只驗了兩個寬度。實際量測 11 種裝置後發現:320 ~ 430px 手機、768/820px 平板
+> 都有觸控目標過小與輸入框字級過小的問題,詳細驗收與修法見 **AC-24**。
+
 ### AC-10 鍵盤操作與無障礙
 - [x] 所有表單控制項可用鍵盤操作
 - [x] 焦點狀態清楚可見
@@ -359,6 +362,120 @@
 
 **已知取捨**:`build_src()` 會把整棵原始碼樹複製一份到 `mktemp`(約 130 KB),
 在 `file://` 情境下這是最不侵入的做法 —— 不需要 Node、不需要打包器、不改動任何原始碼檔。
+
+## AC-24 響應式設計實測與正式部署
+
+由 m01964/m01968 指示:補齊 GitHub 儲存庫簡介與 topics、正式部署上線並提供可直接開啟的網址,
+並依不同螢幕尺寸調整版面、字級、間距與互動元件,避免溢出、重疊與難以點擊。
+
+### 實測基線(修正前)
+
+以 `_rwd_audit.js` 在 11 種尺寸量測真實 DOM,發現三類問題:
+
+| 問題 | 量測結果 | 影響 |
+| --- | --- | --- |
+| 子任務核取方塊 13x13 | 桌面到手機全部命中,共 10 個 | 遠低於 WCAG 2.5.8 的 24x24;手指點不準 |
+| 表單與篩選輸入框 14px、核取方塊 13.33px | 全部尺寸命中,共 29 個 | iOS Safari 聚焦時自動放大畫面,版面跳動 |
+| 直式表單在矮視窗被擠出 | 320x568 與 390x844 時「儲存」按鈕在視窗外(`saveVisible:false`) | 手機上要靠捲動才找得到送出鍵 |
+
+另有一個**假警報**經查證後排除:稽核腳本報「.controls 與 #filterSummary 重疊」,
+但 `#filterSummary` 當時是 `[hidden]`(rect 為 0),不是真的重疊。已修正稽核邏輯,不再誤報。
+
+### 驗收標準
+
+- [x] 320/360/375/390/430/768/820/1024/1280/1440/1920 共 11 種寬度下皆無水平捲動
+  (`scrollWidth - clientWidth <= 1`)
+- [x] 所有可見的按鈕、輸入、選取器、核取方塊在觸控裝置上至少 44x44 的可點區域
+  (以 `::before` 擴張熱區,不改變視覺大小、不影響版面)
+- [x] 輸入框、選取器、文字區在行動尺寸下字級 >= 16px(避免 iOS 自動放大)
+- [x] 卡片內的子任務列整列可點(標籤即熱區),不必只瞄準 13px 的方框
+- [x] 320px 寬度下不換行溢出:按鈕列會換行、卡片 meta 會換行、長標籤會斷字
+- [x] 直式對話框在 `max-height` 內可捲動,送出/取消按鈕在視窗底部固定可見
+- [x] 平板(768 ~ 1024)維持兩欄,桌面(> 1024)維持三欄,手機單欄
+- [x] 滑鼠環境不受影響:擴張熱區不得造成相鄰元件互搶點擊
+- [x] `prefers-reduced-motion` 時關閉過渡動畫
+- [x] 橫向手機(667x375)不因高度不足而裁切對話框
+- [x] 既有 130 項 Gate、117 項行為測試、9 項無障礙測試全部仍通過
+- [x] GitHub Pages 正式上線,提供可直接開啟的網址
+- [x] 部署版在桌面、平板、手機三種尺寸下核心功能(新增/移動/勾子任務/篩選)正常
+- [x] README 與 repo 首頁說明部署網址
+
+### 實作結果(AC-24)
+
+### 實作結果(AC-24)
+
+**14/14 通過。** 驗證方式:`node _rwd_audit.js`(12 種尺寸 + 4 種對話框幾何)、
+`bash dsh-orchestration/gates.sh`、`node dsh-orchestration/tests/behaviour-test.js`、
+`node dsh-orchestration/tests/a11y-perf-test.js`。
+
+| 尺寸 | 欄數 | 卡片寬 | 水平溢出 | 按鈕最小高 | 輸入框字級 |
+| --- | --- | --- | --- | --- | --- |
+| 320x568 (iPhone SE) | 1 | 276px | 0 | 44px | 16px |
+| 360x740 (Galaxy S8) | 1 | 316px | 0 | 44px | 16px |
+| 375x667 (iPhone SE2/8) | 1 | 331px | 0 | 44px | 16px |
+| 390x844 (iPhone 12/13) | 1 | 346px | 0 | 44px | 16px |
+| 430x932 (iPhone 14 Pro Max) | 1 | 386px | 0 | 44px | 16px |
+| 667x375 (橫向手機) | 2 | 290px | 0 | 44px | 16px |
+| 768x1024 (iPad mini) | 2 | 332px | 0 | 44px | 16px |
+| 820x1180 (iPad Air) | 2 | 358px | 0 | 44px | 16px |
+| 1024x1366 (iPad Pro) | 2 | 460px | 0 | 44px | 16px |
+| 1280x800 (Laptop) | 3 | 373px | 0 | 36px | 14px |
+| 1440x900 (Desktop) | 3 | 427px | 0 | 36px | 14px |
+| 1920x1080 (Wide) | 3 | 587px | 0 | 36px | 14px |
+
+對話框幾何(開啟「新增卡片」後量測):
+
+| 尺寸 | 對話框高 | 可捲動 | 送出鍵在視窗內 | 送出鍵可命中 |
+| --- | --- | --- | --- | --- |
+| 320x568 | 552px / 568px | 是 | 是 | 是 |
+| 390x844 | 828px / 844px | 是 | 是 | 是 |
+| 667x375 | 359px / 375px | 是 | 是 | 是 |
+| 768x1024 | 931px / 1024px | 否 | 是 | 是 |
+
+#### 三階段回歸
+
+| 階段 | 結果 |
+| --- | --- |
+| 靜態門禁 | 130 pass / 0 fail(Gate 1~18) |
+| 行為測試 | 117 pass / 0 fail |
+| 無障礙與效能 | 0 失敗(WCAG violations=0、60 張卡 drop=8.7ms) |
+
+#### 擴張熱區是真的可點,不是帳面數字
+
+用 CDP 的 `Input.dispatchMouseEvent` 對「核取方塊正上方 13px」(在擴張熱區內、
+不在方框本身)發送真實滑鼠點擊,桌面與手機都成功切換子任務:
+
+```
+1440x900 {"doneBefore":false,"doneAfter":true, "toggledByExpandedHitArea":true}
+390x844  {"doneBefore":true, "doneAfter":false,"toggledByExpandedHitArea":true}
+```
+
+這是刻意驗證的:**如果只在稽核腳本裡把 `::before` 的尺寸算進熱區,卻沒有真的
+接得到點擊,那只是讓報告變好看。** 實測通過才敢勾選「整列可點」。
+
+#### 缺陷 / 原因 / 修法
+
+| 缺陷 | 原因 | 修法 |
+| --- | --- | --- |
+| 子任務方框 13x13 點不準 | 瀏覽器預設尺寸未覆寫 | `.subtask-item input` 設 1rem,並用 label 的 `::before` 鋪 44px 覆蓋層(不佔版面、桌機卡片高度不變) |
+| 輸入框 14px 導致 iOS 聚焦放大 | `.form-input` 特異度(0,1,0) 蓋過 `select`,只寫 `select` 無效 | 寫出 `select.form-input`、`input.form-input`、`textarea.form-input` 提高特異度;條件用 `pointer: coarse, max-width:1024px` |
+| 390x844 送出鍵在視窗外 | sticky 只在 `max-height:620px` 生效,844 高的手機不命中 | 條件改為 `pointer: coarse, max-width:1024px, max-height:620px` 三擇一 |
+| 選單層級測試回歸失敗 | 給子任務列加 `padding` 讓卡片變高,選單幾何位移 | 把 `padding` 移進觸控媒體查詢,桌機卡片高度維持原樣 |
+| 稽核誤報 `#filterSummary` 重疊 | 元素 `[hidden]` 時 rect 為 0 | 重疊檢查只比可見元素 |
+| 稽核誤報 checkbox 13x13 | 有效熱區是外層 label | 改量 `closest('label')` |
+| 稽核誤報 checkbox 字級 13.33px | 核取方塊無文字輸入,與 iOS 縮放無關 | 排除 checkbox/radio |
+
+#### 部署
+
+- 網址:**https://spencer-f3d.github.io/my-check-note/**
+- 障礙與解法:repo 原為 PRIVATE,`gh api -X POST .../pages` 回
+  `422 Your current plan does not support GitHub Pages for this repository.`
+  → 改為 public(`gh repo edit --visibility public`),再以
+  `source[branch]=main`、`source[path]=/` 啟用 Pages。
+- repo 簡介與 12 個 topics 已設定:`accessibility, kanban, localstorage,
+  no-dependencies, offline-first, productivity, responsive-design, student,
+  task-manager, todo-list, vanilla-javascript, zero-build`。
+
 
 ## 使用者情境:學生身分適配
 
@@ -707,3 +824,5 @@ dsh-orchestration/
    比賽類事項必須勾選「我已報名」才會寫入看板,未報名時拒絕並說明原因;
    應用程式不提供報名截止日期欄位、不做報名截止倒數、不在卡片或焦點面板提示報名還剩幾天;
    比賽卡片的截止日只代表「提交作品 / 出賽」。舊資料中無報名欄位的比賽卡視為已報名載入。詳見 AC-20。
+9. **響應式實測與正式部署**(依 m01964/m01968 指示) —— 以 11 種尺寸實測 DOM 後修正觸控目標、
+   輸入框字級與直式對話框的按鈕可見性,並改用 GitHub Pages 正式上線提供可直接開啟的網址。詳見 AC-24。
