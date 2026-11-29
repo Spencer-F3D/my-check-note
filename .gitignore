@@ -15,3 +15,8 @@ Thumbs.db
 coverage/
 .gates-src.txt
 .gates-tmp.js
+
+# 測試用的 Chromium 使用者資料目錄(自寫 CDP harness 會產生,不該進版控)
+_livecache*/
+_pdocache*/
+_probecache*/

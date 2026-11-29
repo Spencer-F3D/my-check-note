@@ -1,12 +1,15 @@
 // 對「已部署的線上版本」做端到端驗證(不是本機檔案)。
 // 重點:線上版可能因為路徑、CDN 或 MIME 問題而壞掉,本機通過不代表線上通過。
+//
+// 用法: node dsh-orchestration/tools/live-verify.js
+// 可用環境變數 LIVE_URL 指向別的部署位址。
 const { spawn } = require('child_process');
 const path = require('path');
 
 const CHROME = process.env.CHROME_BIN ||
   'C:/Users/user/AppData/Local/ms-playwright/chromium-1254/chrome-win64/chrome.exe';
 const PORT = 9491;
-const LIVE = 'https://spencer-f3d.github.io/my-check-note/';
+const LIVE = process.env.LIVE_URL || 'https://spencer-f3d.github.io/my-check-note/';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const SIZES = [
@@ -20,7 +23,7 @@ const SIZES = [
 (async () => {
   const proc = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${PORT}`,
     '--no-first-run', '--no-default-browser-check',
-    '--user-data-dir=' + path.join(__dirname, '_livecache'), 'about:blank'],
+    '--user-data-dir=' + path.join(__dirname, '..', '..', '_livecache'), 'about:blank'],
     { stdio: 'ignore' });
   let list;
   for (let i = 0; i < 60; i++) {
@@ -178,15 +181,23 @@ const SIZES = [
       overX: document.documentElement.scrollWidth - document.documentElement.clientWidth,
       cols: getComputedStyle(document.querySelector('.board')).gridTemplateColumns.split(' ').length,
       cardW: Math.round(document.querySelector('.card').getBoundingClientRect().width),
-      btnMinH: Math.round(Math.min(...[...document.querySelectorAll('.btn')].map(b => b.getBoundingClientRect().height))),
+      btnMinH: (() => {
+        const hs = [...document.querySelectorAll('.btn')]
+          .map(b => Math.round(b.getBoundingClientRect().height))
+          .filter(h => h > 0);              // 隱藏中的對話框按鈕不列入
+        return hs.length ? Math.min(...hs) : null;
+      })(),
       inputFont: parseFloat(getComputedStyle(document.getElementById('searchBox')).fontSize),
       tinyTargets: [...document.querySelectorAll('button, .card-menu-item')]
         .filter(e => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && r.height < 24; }).length,
     })`);
     const x = JSON.parse(r);
     const wantCols = w <= 640 ? 1 : (w <= 1024 ? 2 : 3);
-    const ok = x.overX <= 1 && x.cols === wantCols && x.tinyTargets === 0 &&
-               (touch ? x.inputFont >= 16 : true);
+    // 觸控尺寸(<= 1024px)按鈕必須 >= 44px;桌機維持緊湊的 36px
+    const okTouch = touch
+      ? (x.inputFont >= 16 && x.btnMinH !== null && x.btnMinH >= 44)
+      : (x.btnMinH === null || x.btnMinH >= 36);
+    const ok = x.overX <= 1 && x.cols === wantCols && x.tinyTargets === 0 && okTouch;
     if (!ok) fails++;
     console.log(`${ok ? 'PASS' : 'FAIL'}  線上 ${name}` +
       `  欄=${x.cols}(應${wantCols}) 卡片寬=${x.cardW} 溢出=${x.overX}` +

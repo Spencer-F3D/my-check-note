@@ -1,7 +1,7 @@
-# 學生任務看板 V1.1.0 - 開發計劃
+# 學生任務看板 V1.1.1 - 開發計劃
 
-> 目前版本:**V1.1.0**。版本號出現在 `src/js/00-config.js` 的 `APP_VERSION`、`index.html` 的頁尾、
-> `README.md` 與 git tag(`v1.1.0`),四處必須一致,由 Gate 18 把關。
+> 目前版本:**V1.1.1**。版本號出現在 `src/js/00-config.js` 的 `APP_VERSION`、`index.html` 的頁尾、
+> `README.md` 與 git tag(`v1.1.1`),四處必須一致,由 Gate 18 把關。
 
 ## 目標
 
@@ -312,10 +312,10 @@
 
 ### 版本號
 
-- [x] `src/js/00-config.js` 有單一來源 `const APP_VERSION = '1.1.0'`
-- [x] `index.html` 頁尾顯示 `V1.1.0`
-- [x] `README.md` 標題區標示 `V1.1.0`
-- [x] git tag 為 `v1.1.0`
+- [x] `src/js/00-config.js` 有單一來源 `const APP_VERSION = '1.1.1'`
+- [x] `index.html` 頁尾顯示 `V1.1.1`
+- [x] `README.md` 標題區標示 `V1.1.1`
+- [x] git tag 為 `v1.1.1`
 - [x] 四處版本字串由 Gate 18 交叉比對,不一致即失敗
 
 ### 門禁與測試
@@ -331,7 +331,7 @@
 - [x] 建立 `origin` 指向 `Spencer-F3D/my-check-note`
 - [x] `.gitignore` 排除 `node_modules/` 等產物
 - [x] 提交歷史以 Conventional Commits 分階段記錄(重構、門禁、文件、發布)
-- [x] 推送 `main` 與 tag `v1.1.0`
+- [x] 推送 `main` 與 tag `v1.1.1`
 - [x] `README.md` 說明用途、功能、架構、開發指令與版本
 
 ### 實作結果(AC-23)
@@ -430,7 +430,7 @@
 | 320x568 | 552px / 568px | 是 | 是 | 是 |
 | 390x844 | 828px / 844px | 是 | 是 | 是 |
 | 667x375 | 359px / 375px | 是 | 是 | 是 |
-| 768x1024 | 931px / 1024px | 否 | 是 | 是 |
+| 768x1024 | 959px / 1024px | 否 | 是 | 是 |
 
 #### 三階段回歸
 
@@ -464,6 +464,8 @@
 | 稽核誤報 `#filterSummary` 重疊 | 元素 `[hidden]` 時 rect 為 0 | 重疊檢查只比可見元素 |
 | 稽核誤報 checkbox 13x13 | 有效熱區是外層 label | 改量 `closest('label')` |
 | 稽核誤報 checkbox 字級 13.33px | 核取方塊無文字輸入,與 iOS 縮放無關 | 排除 checkbox/radio |
+| 平板按鈕仍只有 36px | `pointer: coarse` 在模擬器/接觸控板的平板回報 `fine`,觸控規則沒命中 | 條件補上 `max-width: 1024px`;重新量測 768/820/1024 皆為 44px |
+| 驗證腳本誤判 undo | 斷言寫成「卡片數 -1」,但子任務切換不改變數量 | 改成「新增一張→復原→回到原數量」,才驗到真正的行為 |
 
 #### 部署
 
@@ -775,7 +777,7 @@ dsh-orchestration/
 ## 交付形式
 
 - **模式**: git repository,推送到 `github.com/Spencer-F3D/my-check-note`(PRIVATE)
-- **版本**: `V1.1.0`,git tag `v1.1.0`
+- **版本**: `V1.1.1`,git tag `v1.1.1`
 - **產物**: `index.html` + `src/css/*` + `src/js/*` + `README.md` + `PLAN.md` + `dsh-orchestration/`
 - **使用方式**: 直接雙擊 `index.html`,無需伺服器、無需安裝、無需建置
 - **測試**: `bash dsh-orchestration/verify.sh` 一鍵跑完三階段

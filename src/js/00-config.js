@@ -6,7 +6,7 @@
 
 // 版本號的單一來源。index.html 頁尾、README.md 與 git tag 必須與此一致,
 // 由 Gate 18 交叉比對;改版時只要改這一行,再同步文件與 tag。
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.1.1';
 
 
 // ==================== 狀態管理 ====================
