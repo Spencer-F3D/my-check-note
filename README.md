@@ -136,12 +136,42 @@ node dsh-orchestration/tests/behaviour-test.js
 # 無障礙與效能(9 項)
 node dsh-orchestration/tests/a11y-perf-test.js
 
-# 全部
+# 響應式尺寸稽核(12 種尺寸 + 4 種對話框幾何)
+node dsh-orchestration/tools/rwd-audit.js
+
+# 一次跑完上面四項(門禁→行為→無障礙→響應式)
 bash dsh-orchestration/verify.sh
+
+# 額外:對已部署的線上版本做端到端驗證
+# (可用 LIVE_URL 指向別的部署位址)
+node dsh-orchestration/tools/live-verify.js
 ```
+
+---
+
+## 響應式與無障礙
+
+版面依 12 種實機尺寸逐一量測過,不是憑感覺調的:
+
+| 寬度 | 欄數 | 按鈕高度 | 輸入框字級 |
+| --- | --- | --- | --- |
+| 320 ~ 430px(手機) | 1 | 44px | 16px |
+| 667px(橫向手機) | 2 | 44px | 16px |
+| 768 ~ 1024px(平板) | 2 | 44px | 16px |
+| 1280px 以上(桌機) | 3 | 36px | 14px |
+
+- 全尺寸無水平捲動(`scrollWidth - clientWidth = 0`)
+- 觸控裝置的按鈕、選單項、核取方塊至少 44x44;子任務整列可點,
+  用 `::before` 擴張熱區,不改變視覺大小也不佔版面
+- 手機上輸入框字級 16px,避免 iOS 聚焦時自動放大畫面
+- 直式對話框的「儲存」固定在底部,內容中間捲動,矮視窗也按得到
+- WCAG AA 對比度全數通過(自動量測,0 違規)
+- `prefers-reduced-motion` 時關閉過渡動畫
+
+量測工具:`dsh-orchestration/tools/rwd-audit.js`(實際算版面,不是比對原始碼字串)。
 
 ---
 
 ## 授權
 
-私人專案，未授權外部使用。
+程式碼公開供閱讀與參考。若要轉用、再散布或商業使用，請先聯絡作者。
