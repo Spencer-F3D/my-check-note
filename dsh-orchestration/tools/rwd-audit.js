@@ -163,6 +163,21 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
                    ' text=' + Math.round(textW));
     }
   }
+
+  // 3c. 統計五項必須排在同一行:被擠成 3+2 時「逾期」會孤零零掉到第二行,
+  //     看起來像頁面壞掉。同時檢查標籤自己有沒有換行或被格子裁掉。
+  const statItems = [...document.querySelectorAll('.stat-item')].filter(shown);
+  if (statItems.length) {
+    out.info.statRows = new Set(statItems.map(i => Math.round(i.getBoundingClientRect().top))).size;
+    out.info.statWrapped = statItems
+      .map(i => i.querySelector('.stat-label'))
+      .filter(el => {
+        if (!el) return false;
+        const lh = parseFloat(getComputedStyle(el).lineHeight) || 16;
+        return el.getBoundingClientRect().height > lh * 1.6;
+      })
+      .map(el => el.textContent.trim());
+  }
   out.info.clippedSelects = clipped;
   out.info.tinyInputs = tiny;
 
@@ -204,6 +219,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     }
     if (r.info.clippedSelects && r.info.clippedSelects.length) {
       r.issues.push({ kind: 'select-text-clipped', which: r.info.clippedSelects.slice(0, 6) });
+    }
+    if (r.info.statRows && r.info.statRows !== 1) {
+      r.issues.push({ kind: 'stats-wrap', rows: r.info.statRows });
+    }
+    if (r.info.statWrapped && r.info.statWrapped.length) {
+      r.issues.push({ kind: 'stat-label-wrapped', which: r.info.statWrapped });
     }
     totalIssues += r.issues.length;
     console.log(`${r.issues.length ? 'ISSUE' : 'ok   '} ${name.padEnd(18)} ${String(w).padStart(4)}x${h}` +

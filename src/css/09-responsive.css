@@ -118,16 +118,20 @@
     margin-bottom: 0.75rem;
   }
 
-  /* 統計數字在 320px 用五欄會擠成一團,改成兩欄自動流動 */
+  /* 統計是這頁最該一眼看完的五個數字。原本用 auto-fit 自動流動,
+     320px 會排成 3+2、「逾期」孤零零掉到第二行左邊,看起來像壞掉。
+     這五個標籤只有 2~3 個字,固定五欄反而整齊:320px 時每欄約 50px,
+     12px 的「進行中」是 36px,放得下。 */
   .stats {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr));
-    gap: 0.625rem 0.5rem;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.5rem 0.25rem;
     margin-bottom: 0.75rem;
   }
 
   .stat-label {
     font-size: 0.75rem;
+    white-space: nowrap;
   }
 
   .stat-value {

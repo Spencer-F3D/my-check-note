@@ -1,7 +1,7 @@
-# 學生任務看板 V1.1.2 - 開發計劃
+# 學生任務看板 V1.1.3 - 開發計劃
 
-> 目前版本:**V1.1.2**。版本號出現在 `src/js/00-config.js` 的 `APP_VERSION`、`index.html` 的頁尾、
-> `README.md` 與 git tag(`v1.1.2`),四處必須一致,由 Gate 18 把關。
+> 目前版本:**V1.1.3**。版本號出現在 `src/js/00-config.js` 的 `APP_VERSION`、`index.html` 的頁尾、
+> `README.md` 與 git tag(`v1.1.3`),四處必須一致,由 Gate 18 把關。
 
 ## 目標
 
@@ -312,10 +312,10 @@
 
 ### 版本號
 
-- [x] `src/js/00-config.js` 有單一來源 `const APP_VERSION = '1.1.2'`
-- [x] `index.html` 頁尾顯示 `V1.1.2`
-- [x] `README.md` 標題區標示 `V1.1.2`
-- [x] git tag 為 `v1.1.2`
+- [x] `src/js/00-config.js` 有單一來源 `const APP_VERSION = '1.1.3'`
+- [x] `index.html` 頁尾顯示 `V1.1.3`
+- [x] `README.md` 標題區標示 `V1.1.3`
+- [x] git tag 為 `v1.1.3`
 - [x] 四處版本字串由 Gate 18 交叉比對,不一致即失敗
 
 ### 門禁與測試
@@ -331,7 +331,7 @@
 - [x] 建立 `origin` 指向 `Spencer-F3D/my-check-note`
 - [x] `.gitignore` 排除 `node_modules/` 等產物
 - [x] 提交歷史以 Conventional Commits 分階段記錄(重構、門禁、文件、發布)
-- [x] 推送 `main` 與 tag `v1.1.2`
+- [x] 推送 `main` 與 tag `v1.1.3`
 - [x] `README.md` 說明用途、功能、架構、開發指令與版本
 
 ### 實作結果(AC-23)
@@ -370,7 +370,7 @@
 
 ### 實測基線(修正前)
 
-以 `_rwd_audit.js` 在 11 種尺寸量測真實 DOM,發現三類問題:
+以 `dsh-orchestration/tools/rwd-audit.js` 在 11 種尺寸量測真實 DOM,發現三類問題:
 
 | 問題 | 量測結果 | 影響 |
 | --- | --- | --- |
@@ -394,6 +394,10 @@
 - [x] `rwd-audit.js` 會主動檢查選取器文字是否被裁切(`select-text-clipped`),
       並已用「把 `flex` 改回 `1 1 0`」的負向對照驗證它真的會失敗(exit 1)
       (320px 一行一個 268px、390px 一行兩個 165px、768px 三個並排,皆 >= 9.25rem)
+- [x] 統計五項在 320px 起就排在同一行,標籤不換行、不被格子裁掉
+      (原本 `auto-fit` 在 320~430px 會排成 3+2,「逾期」孤零零掉到第二行)
+- [x] `rwd-audit.js` 會檢查統計是否被擠成多行(`stats-wrap`)與標籤是否換行
+      (`stat-label-wrapped`),並已用「改回 `auto-fit`」的負向對照驗證會失敗(exit 1)
 - [x] 直式對話框在 `max-height` 內可捲動,送出/取消按鈕在視窗底部固定可見
 - [x] 平板(768 ~ 1024)維持兩欄,桌面(> 1024)維持三欄,手機單欄
 - [x] 滑鼠環境不受影響:擴張熱區不得造成相鄰元件互搶點擊
@@ -406,9 +410,7 @@
 
 ### 實作結果(AC-24)
 
-### 實作結果(AC-24)
-
-**14/14 通過。** 驗證方式:`node _rwd_audit.js`(12 種尺寸 + 4 種對話框幾何)、
+**18/18 通過。** 驗證方式:`node dsh-orchestration/tools/rwd-audit.js`(12 種尺寸 + 4 種對話框幾何)、
 `bash dsh-orchestration/gates.sh`、`node dsh-orchestration/tests/behaviour-test.js`、
 `node dsh-orchestration/tests/a11y-perf-test.js`。
 
@@ -470,6 +472,7 @@
 | 稽核誤報 checkbox 字級 13.33px | 核取方塊無文字輸入,與 iOS 縮放無關 | 排除 checkbox/radio |
 | 平板按鈕仍只有 36px | `pointer: coarse` 在模擬器/接觸控板的平板回報 `fine`,觸控規則沒命中 | 條件補上 `max-width: 1024px`;重新量測 768/820/1024 皆為 44px |
 | 驗證腳本誤判 undo | 斷言寫成「卡片數 -1」,但子任務切換不改變數量 | 改成「新增一張→復原→回到原數量」,才驗到真正的行為 |
+| 統計五項被擠成 3+2 | `repeat(auto-fit, minmax(4.5rem, 1fr))` 在 320~430px 寬時放不下五欄,「逾期」掉到第二行左邊,看起來像頁面壞掉 | 改成 `repeat(5, minmax(0, 1fr))` 並給 `.stat-label` 加 `white-space: nowrap`;五個標籤只有 2~3 字,320px 時每欄仍有 50px,排得下 |
 | 手機篩選下拉被壓到 32px 寬 | 我加的 `flex: 1 1 0; min-width: 0` 讓三個 select 均分剩餘寬度,而「所有優先順序」需要 96px 文字寬 → 文字完全不可見 | 改成 `flex: 1 1 calc(50% - 0.25rem); min-width: 9.25rem`,由 flex-wrap 決定每行幾個:320px 一行一個(268px)、360~430px 一行兩個(150~185px)、768px 三個並排;皆不裁切 |
 
 #### 部署
@@ -782,7 +785,7 @@ dsh-orchestration/
 ## 交付形式
 
 - **模式**: git repository,推送到 `github.com/Spencer-F3D/my-check-note`(PRIVATE)
-- **版本**: `V1.1.2`,git tag `v1.1.2`
+- **版本**: `V1.1.3`,git tag `v1.1.3`
 - **產物**: `index.html` + `src/css/*` + `src/js/*` + `README.md` + `PLAN.md` + `dsh-orchestration/`
 - **使用方式**: 直接雙擊 `index.html`,無需伺服器、無需安裝、無需建置
 - **測試**: `bash dsh-orchestration/verify.sh` 一鍵跑完三階段
