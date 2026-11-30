@@ -144,9 +144,13 @@
     min-width: 0;
   }
 
+  /* 篩選下拉:不能讓它們均分剩餘寬度 —— 三個 select 擠在一行時
+     每個只剩 32px,「所有優先順序」這種選中文字會完全看不到。
+     改用「最少要放得下文字」的 min-width,配合 flex-wrap 自動決定每行幾個:
+     320px 時一行一個,390px 以上一行兩個,不必另外寫死斷點。 */
   .controls select {
-    flex: 1 1 0;
-    min-width: 0;
+    flex: 1 1 calc(50% - 0.25rem);
+    min-width: 9.25rem;
   }
 
   /* 四個動作按鈕在 320px 排成 2x2,比硬塞一行好點 */

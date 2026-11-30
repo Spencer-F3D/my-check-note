@@ -145,6 +145,25 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const fs = parseFloat(getComputedStyle(el).fontSize);
     if (fs < 16) tiny.push((el.id || el.tagName) + '=' + fs.toFixed(1) + 'px');
   }
+
+  // 3b. 選取器被壓窄時,選中的文字會被裁掉 —— 只剩一個箭頭,看不出在篩什麼。
+  //     用 canvas 量文字實際寬度,扣掉左右內距與箭頭空間後比較,比看截圖可靠。
+  const clipped = [];
+  for (const sel of document.querySelectorAll('select')) {
+    if (!shown(sel)) continue;
+    const rc = sel.getBoundingClientRect();
+    const cs = getComputedStyle(sel);
+    const opt = sel.options[sel.selectedIndex];
+    const cv = document.createElement('canvas').getContext('2d');
+    cv.font = cs.fontSize + ' ' + cs.fontFamily;
+    const textW = cv.measureText(opt ? opt.textContent : '').width;
+    const avail = rc.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 22;
+    if (textW > avail) {
+      clipped.push((sel.id || sel.tagName) + ' w=' + Math.round(rc.width) +
+                   ' text=' + Math.round(textW));
+    }
+  }
+  out.info.clippedSelects = clipped;
   out.info.tinyInputs = tiny;
 
   // 4. 主要區塊不得重疊(只比可見的)
@@ -182,6 +201,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     // 用觸控視窗(<=1024px)判斷,而不是看 pointer 能力 —— 模擬器不一定回報。
     if (w <= 1024 && r.info.tinyInputs && r.info.tinyInputs.length) {
       r.issues.push({ kind: 'input-font<16', which: r.info.tinyInputs.slice(0, 8) });
+    }
+    if (r.info.clippedSelects && r.info.clippedSelects.length) {
+      r.issues.push({ kind: 'select-text-clipped', which: r.info.clippedSelects.slice(0, 6) });
     }
     totalIssues += r.issues.length;
     console.log(`${r.issues.length ? 'ISSUE' : 'ok   '} ${name.padEnd(18)} ${String(w).padStart(4)}x${h}` +
