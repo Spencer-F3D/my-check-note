@@ -1,0 +1,100 @@
+/*
+ * sw.js
+ *
+ * Service Worker:讓網頁版在離線時仍能開啟。
+ *
+ * 快取策略刻意選「先給快取、背景更新」(stale-while-revalidate):
+ * 這個 App 是單機工具,開啟速度比「拿到最新版」重要;
+ * 有新版本時下一次開啟就會換過去。
+ *
+ * 版本變更時要換 CACHE_NAME —— 否則舊快取會一直被沿用,
+ * 使用者永遠看不到更新。activate 時順手清掉所有舊快取。
+ */
+
+const APP_VERSION_FOR_CACHE = 'v1.2.0';
+const CACHE_NAME = 'my-check-note-' + APP_VERSION_FOR_CACHE;
+
+// 首次安裝就要有的核心檔案。少列一個,離線時就會缺那一塊。
+const CORE_ASSETS = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './src/css/01-reset.css',
+  './src/css/02-layout.css',
+  './src/css/03-components.css',
+  './src/css/04-card.css',
+  './src/css/05-card-menu.css',
+  './src/css/06-student.css',
+  './src/css/07-retention.css',
+  './src/css/08-utilities.css',
+  './src/css/09-responsive.css',
+  './src/css/10-sync.css',
+  './src/js/00-config.js',
+  './src/js/10-utils.js',
+  './src/js/20-storage.js',
+  './src/js/30-history.js',
+  './src/js/40-cards.js',
+  './src/js/45-card-menu.js',
+  './src/js/50-filters.js',
+  './src/js/60-render.js',
+  './src/js/65-student.js',
+  './src/js/68-retention.js',
+  './src/js/70-board-events.js',
+  './src/js/74-sync-merge.js',
+  './src/js/75-sync.js',
+  './src/js/76-sync-transport.js',
+  './src/js/78-sync-ui.js',
+  './src/js/80-modal.js',
+  './src/js/85-controls.js',
+  './src/js/86-backup.js',
+  './src/js/88-bulk.js',
+  './src/js/90-bootstrap.js'
+];
+
+self.addEventListener('install', event => {
+  // skipWaiting:新版不要等所有分頁關掉才生效
+  self.skipWaiting();
+  event.waitUntil(
+    caches.open(CACHE_NAME).then(cache => {
+      // 單一檔案失敗不該讓整個安裝失敗,因此逐一 add 並各自吞掉錯誤
+      return Promise.all(CORE_ASSETS.map(url =>
+        cache.add(url).catch(() => { /* 單檔失敗不影響其餘 */ })
+      ));
+    })
+  );
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil(
+    caches.keys().then(keys => Promise.all(
+      keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key))
+    )).then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', event => {
+  const request = event.request;
+
+  // 只處理同源的 GET。GitHub API(同步)一定要走網路,絕不快取 ——
+  // 快取同步資料會讓使用者看到過期的看板,比沒有同步更糟。
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.hostname === 'api.github.com') return;
+
+  event.respondWith(
+    caches.match(request).then(cached => {
+      const network = fetch(request).then(response => {
+        // 只快取成功的回應,避免把 404 也存起來
+        if (response && response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+        }
+        return response;
+      }).catch(() => cached);
+
+      // 有快取就先回,背景更新;沒有就等網路
+      return cached || network;
+    })
+  );
+});

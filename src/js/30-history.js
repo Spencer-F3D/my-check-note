@@ -22,7 +22,15 @@ function resetHistory() {
 
 // 套用一次變更 → 存檔 → 重繪 → 記錄歷史
 function commitChange(mutator) {
+  // 變更追蹤需要「改動前」的樣子才能算出哪些卡被動過,
+  // 因此在 mutator 之前先留一份淺拷貝的參考陣列。
+  const beforeCards = APP_STATE.cards.slice();
+
   mutator();
+
+  // 標記 rev / updatedAt / updatedBy 與墓碑,並把 id 放進待同步清單。
+  // 這一步只改本機狀態、不發任何請求 —— 離線時才不會卡住使用者。
+  trackChange(beforeCards);
 
   APP_STATE.history = APP_STATE.history.slice(0, APP_STATE.currentHistoryIndex + 1);
   APP_STATE.history.push(snapshotCards());
@@ -41,6 +49,8 @@ function undo() {
     return false;
   }
 
+  const beforeCards = APP_STATE.cards.slice();
+
   APP_STATE.currentHistoryIndex--;
   APP_STATE.cards = JSON.parse(
     JSON.stringify(APP_STATE.history[APP_STATE.currentHistoryIndex])
@@ -54,6 +64,10 @@ function undo() {
       card => expiredIds.indexOf(card.id) === -1
     );
   }
+
+  // 復原也是一種變更:把差異算進 rev、更新待同步清單,
+  // 並移除已在畫面上復活的卡片對應的墓碑。
+  trackChange(beforeCards);
 
   saveState();
   render();

@@ -6,7 +6,7 @@
 
 // 版本號的單一來源。index.html 頁尾、README.md 與 git tag 必須與此一致,
 // 由 Gate 18 交叉比對;改版時只要改這一行,再同步文件與 tag。
-const APP_VERSION = '1.1.3';
+const APP_VERSION = '1.2.0';
 
 
 // ==================== 狀態管理 ====================
@@ -21,7 +21,27 @@ const APP_STATE = {
     tag: '',
     type: ''
   },
-  selectedCardId: null
+  selectedCardId: null,
+
+  // ==================== 同步(schema v3) ====================
+  // 墓碑:已刪除的 id。沒有它,別台裝置下次同步會用舊資料把卡片復活。
+  tombstones: [],
+  // 本機單調遞增的變更計數。只用來判斷「有沒有還沒推出去的變更」。
+  syncClock: 0,
+  // 這台裝置的隨機 id,標記 updatedBy
+  deviceId: '',
+  // 上次成功同步的時間,也是三方合併的基準點
+  lastSyncAt: null,
+  // 上次同步時每個 id 的 {rev, updatedAt},用來判斷「誰真的改過」
+  syncBase: null,
+  // 待同步的卡片 id(含墓碑)
+  pending: [],
+  // 未解決的衝突,等使用者決定
+  conflicts: [],
+  // 最近一次同步失敗的原因
+  syncError: null,
+  // 退避狀態
+  retry: { attempts: 0, nextRetryAt: null }
 };
 
 const STATUS_ORDER = ['todo', 'inProgress', 'done'];

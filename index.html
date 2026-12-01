@@ -10,6 +10,10 @@
 
   <!-- 圖示直接用內嵌 SVG:少一個請求,也不會出現 /favicon.ico 404 -->
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232d3748'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' fill='none' stroke='%2368d391' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./src/icons/icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
 
   <!-- 樣式:依職責拆分。載入順序即下方順序,層疊結果依賴它 -->
   <link rel="stylesheet" href="./src/css/01-reset.css">
@@ -21,6 +25,7 @@
   <link rel="stylesheet" href="./src/css/07-retention.css">
   <link rel="stylesheet" href="./src/css/08-utilities.css">
   <link rel="stylesheet" href="./src/css/09-responsive.css">
+  <link rel="stylesheet" href="./src/css/10-sync.css">
 </head>
 <body>
   <div class="header">
@@ -88,6 +93,21 @@
       <button class="btn btn-secondary" id="bulkAddBtn" aria-label="批量新增功課">批量新增</button>
       <button class="btn btn-secondary" id="undoBtn" aria-label="復原上一步操作" disabled>復原</button>
       <button class="btn btn-secondary" id="clearBtn" aria-label="清空所有資料">清空</button>
+    </div>
+
+    <!-- 同步狀態:離線、待同步項目、最後同步時間、錯誤與重試都在這一條 -->
+    <div class="sync-bar" id="syncBar" data-state="local" role="group"
+      <span class="sync-dot" aria-hidden="true"></span>
+      <span class="sync-status-label" id="syncStatusLabel">僅本機</span>
+      <span class="sync-pending" id="syncPending" hidden></span>
+      <span class="sync-last" id="syncLast"></span>
+      <span class="sync-detail" id="syncDetail">資料只存在這台裝置</span>
+      <span class="sync-actions">
+        <button type="button" class="btn btn-secondary" id="syncRetryBtn" hidden>立即重試</button>
+        <button type="button" class="btn btn-secondary" id="syncConflictBtn" hidden>檢視衝突</button>
+        <button type="button" class="btn btn-secondary" id="syncSettingsBtn"
+                aria-label="同步設定">同步設定</button>
+      </span>
     </div>
 
     <div class="filter-summary" id="filterSummary" hidden>
@@ -278,9 +298,87 @@
     </div>
   </div>
 
+  <!-- 同步設定 -->
+  <div class="modal" id="syncModal" role="dialog" aria-modal="true"
+       aria-labelledby="syncModalTitle">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title" id="syncModalTitle">跨裝置同步</h2>
+        <button type="button" class="close-btn" id="closeSyncBtn"
+                aria-label="關閉同步設定">&times;</button>
+      </div>
+
+      <form id="syncForm">
+        <div class="form-group">
+          <label class="form-label" for="syncTransport">同步方式</label>
+          <select id="syncTransport" class="form-input">
+            <option value="local">僅本機(不上傳任何資料)</option>
+            <option value="gist">GitHub Gist(跨裝置同步)</option>
+          </select>
+          <p class="sync-help">
+            選「僅本機」時,這個 App 完全不發出網路請求,資料只留在這台裝置。
+          </p>
+        </div>
+
+        <div class="form-group" id="syncTokenGroup" hidden>
+          <label class="form-label" for="syncToken">GitHub token</label>
+          <input type="password" id="syncToken" class="form-input"
+                 autocomplete="off" spellcheck="false"
+                 placeholder="ghp_... 或 github_pat_...">
+          <p class="sync-help" id="syncGistHint"></p>
+        </div>
+
+        <div class="sync-warn-box">
+          <strong>關於資料去哪:</strong>
+          啟用 Gist 同步後,看板內容會存到<strong>你自己的 GitHub 帳號</strong>下的一個私有要點。
+          這個 App 沒有伺服器,也不會把資料送到作者手上。Token 只存在這台裝置的瀏覽器,
+          建議建立一個<strong>只有 gist 權限</strong>的 token,不要用有 repo 權限的。
+        </div>
+
+        <div class="sync-warn-box">
+          <strong>資料備份:</strong>
+          匯出會下載一個 JSON 檔,裡面是完整的看板內容。匯入會在確認後取代目前的資料,
+          而且可以用「復原」回到匯入前。不需要帳號,也不經過網路。
+        </div>
+
+        <div class="sync-backup-row">
+          <button type="button" class="btn btn-secondary" id="exportBtn">匯出備份檔</button>
+          <button type="button" class="btn btn-secondary" id="importBtn">匯入備份檔</button>
+          <input type="file" id="importFile" accept="application/json,.json" hidden
+                 aria-label="選擇備份檔">
+        </div>
+
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">儲存並同步</button>
+          <button type="button" class="btn btn-secondary" id="cancelSyncBtn">取消</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 衝突檢視 -->
+  <div class="modal" id="conflictModal" role="dialog" aria-modal="true"
+       aria-labelledby="conflictModalTitle">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 class="modal-title" id="conflictModalTitle">同步衝突</h2>
+        <button type="button" class="close-btn" id="closeConflictBtn"
+                aria-label="關閉衝突檢視">&times;</button>
+      </div>
+      <p class="sync-help">
+        同一個項目在這台與另一台裝置都被修改過。系統已先保留較新的版本,
+        你可以選擇要留下哪一邊。
+      </p>
+      <div class="conflict-list" id="conflictList"></div>
+      <div class="form-actions">
+        <button type="button" class="btn btn-secondary" id="closeConflictOkBtn">關閉</button>
+      </div>
+    </div>
+  </div>
+
   <footer class="app-footer">
-    <span>學生任務看板 <strong id="appVersion">V1.1.3</strong></span>
-    <span>資料只存在這台裝置的瀏覽器,不會上傳</span>
+    <span>學生任務看板 <strong id="appVersion">V1.2.0</strong></span>
+    <span>資料存在這台裝置的瀏覽器;只有你啟用跨裝置同步時才會上傳</span>
   </footer>
 
   <!-- 腳本:classic script,依序載入。00 定義常數、90 呼叫 init() -->
@@ -294,10 +392,15 @@
   <script src="./src/js/60-render.js"></script>
   <script src="./src/js/65-student.js"></script>
   <script src="./src/js/68-retention.js"></script>
+  <script src="./src/js/74-sync-merge.js"></script>
+  <script src="./src/js/75-sync.js"></script>
+  <script src="./src/js/76-sync-transport.js"></script>
   <script src="./src/js/70-board-events.js"></script>
   <script src="./src/js/80-modal.js"></script>
   <script src="./src/js/85-controls.js"></script>
+  <script src="./src/js/86-backup.js"></script>
   <script src="./src/js/88-bulk.js"></script>
+  <script src="./src/js/78-sync-ui.js"></script>
   <script src="./src/js/90-bootstrap.js"></script>
 
 </body>

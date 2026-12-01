@@ -1,0 +1,256 @@
+/*
+ * 10-sync.css
+ *
+ * 同步狀態列、同步設定對話框、衝突檢視。
+ *
+ * 狀態列的顏色只在「需要注意」時才變(離線、失敗),平常是低調的灰。
+ * 理由是這條列在桌面上永遠可見,若一直用飽和色會蓋過看板本身。
+ * 所有前景/背景組合都維持 WCAG AA 4.5:1 以上。
+ */
+
+/* ===== 狀態列 ===== */
+.sync-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+  margin-bottom: 0.75rem;
+  border-radius: 6px;
+  border: 1px solid #cbd5e0;
+  background: #f7fafc;
+  font-size: 0.8125rem;
+  color: #2d3748;
+}
+
+/* 狀態圓點:形狀 + 顏色雙重編碼,不單靠顏色辨識 */
+.sync-dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  flex: none;
+  background: #718096;
+}
+
+.sync-status-label {
+  font-weight: 600;
+  color: #2d3748;
+}
+
+.sync-pending {
+  padding: 0.125rem 0.375rem;
+  border-radius: 4px;
+  background: #feebc8;
+  color: #7b341e;
+  font-weight: 600;
+}
+
+.sync-last {
+  color: #4a5568;
+}
+
+.sync-detail {
+  flex: 1 1 12rem;
+  min-width: 0;
+  color: #4a5568;
+  overflow-wrap: anywhere;
+}
+
+.sync-actions {
+  display: flex;
+  gap: 0.375rem;
+  flex: none;
+}
+
+/* 狀態列的按鈕比一般按鈕小一號:它是輔助操作,不該搶走「新增卡片」的注意力 */
+.sync-actions .btn {
+  padding: 0.25rem 0.5rem;
+  font-size: 0.75rem;
+  min-height: 0;
+}
+
+/* 各狀態的配色 */
+.sync-bar[data-state="offline"] {
+  border-color: #9c4221;
+  background: #fffaf0;
+}
+.sync-bar[data-state="offline"] .sync-dot { background: #9c4221; }
+.sync-bar[data-state="offline"] .sync-status-label { color: #7b341e; }
+
+.sync-bar[data-state="pending"] {
+  border-color: #975a16;
+  background: #fffff0;
+}
+.sync-bar[data-state="pending"] .sync-dot { background: #975a16; }
+
+.sync-bar[data-state="syncing"] .sync-dot {
+  background: #2b6cb0;
+  animation: sync-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes sync-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.sync-bar[data-state="error"] {
+  border-color: #9b2c2c;
+  background: #fff5f5;
+}
+.sync-bar[data-state="error"] .sync-dot { background: #9b2c2c; }
+.sync-bar[data-state="error"] .sync-status-label { color: #9b2c2c; }
+.sync-bar[data-state="error"] .sync-detail { color: #822727; }
+
+.sync-bar[data-state="synced"] .sync-dot { background: #2f855a; }
+.sync-bar[data-state="synced"] .sync-status-label { color: #22543d; }
+
+/* 使用者偏好減少動態時,脈動動畫要停掉 */
+@media (prefers-reduced-motion: reduce) {
+  .sync-bar[data-state="syncing"] .sync-dot { animation: none; }
+}
+
+/* ===== 同步設定對話框 ===== */
+.sync-help {
+  font-size: 0.8125rem;
+  color: #4a5568;
+  margin: 0.375rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.sync-warn-box {
+  margin-top: 0.75rem;
+  padding: 0.625rem 0.75rem;
+  border-radius: 6px;
+  background: #fffaf0;
+  border: 1px solid #c05621;
+  font-size: 0.8125rem;
+  color: #7b341e;
+}
+
+.sync-warn-box strong {
+  color: #7b341e;
+}
+
+/* ===== 資料備份 ===== */
+.sync-backup-row {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin: 0.75rem 0;
+}
+
+.sync-backup-row .btn {
+  flex: 1 1 auto;
+  min-height: 2.75rem;
+}
+
+/* ===== 衝突檢視 ===== */
+.conflict-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.875rem;
+  max-height: 55dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.conflict-item {
+  border: 1px solid #cbd5e0;
+  border-radius: 6px;
+  padding: 0.75rem;
+}
+
+.conflict-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.5rem;
+}
+
+.conflict-title {
+  font-weight: 600;
+  color: #2d3748;
+  overflow-wrap: anywhere;
+}
+
+.conflict-badge {
+  font-size: 0.75rem;
+  padding: 0.125rem 0.375rem;
+  border-radius: 4px;
+  background: #e2e8f0;
+  color: #2d3748;
+  white-space: nowrap;
+}
+
+.conflict-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.conflict-side {
+  border: 1px solid #e2e8f0;
+  border-radius: 4px;
+  padding: 0.5rem;
+  min-width: 0;
+}
+
+.conflict-side-label {
+  font-size: 0.6875rem;
+  color: #4a5568;
+  margin-bottom: 0.25rem;
+}
+
+.conflict-side-body {
+  font-size: 0.75rem;
+  color: #2d3748;
+}
+
+.conflict-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.125rem 0;
+}
+
+.conflict-row span:first-child {
+  color: #4a5568;
+}
+
+.conflict-missing {
+  color: #9b2c2c;
+  font-weight: 600;
+}
+
+.conflict-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.625rem;
+}
+
+.conflict-actions .btn {
+  flex: 1 1 auto;
+  min-height: 2.75rem;
+  font-size: 0.8125rem;
+}
+
+.conflict-note {
+  margin-top: 0.375rem;
+  font-size: 0.75rem;
+  color: #4a5568;
+}
+
+.conflict-empty {
+  color: #4a5568;
+  font-size: 0.875rem;
+}
+
+/* 窄螢幕時衝突的兩欄比較改成上下排,否則每欄只剩 150px 讀不下去 */
+@media (max-width: 640px) {
+  .conflict-compare {
+    grid-template-columns: 1fr;
+  }
+}

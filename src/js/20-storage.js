@@ -1,16 +1,20 @@
 /*
  * 20-storage.js
  *
- * localStorage 讀寫、舊資料遷移與範例資料。
- * 載入時的「防崩潰 + 補預設值 + 剔除違規資料」全部集中在 loadState,呼叫端不必再防。
+ * localStorage 讀寫、舊資料遷移、範例資料。
+ *
+ * 存檔用 schema v3(加入同步所需的 rev / tombstones / syncClock 等)。
+ * v2 的資料一定讀得進來:v3 的欄位都有安全的預設值,舊卡片補上
+ * rev=1、deleted 不寫入(墓碑獨立存放),所以升級不會丟任何一張卡。
  */
 
-
-// 舊資料遷移筆數(僅用於載入後提示一次)
 let migratedCount = 0;
 
-// 載入時被略過的「未報名比賽」筆數:不寫入看板,但要讓使用者知道資料還在
 let skippedUnregisteredCount = 0;
+
+// schema 版本。改動卡片/狀態結構時務必 +1,並在 loadState 加上遷移。
+const SCHEMA_VERSION = 3;
+
 
 function saveState() {
   try {
@@ -19,7 +23,19 @@ function saveState() {
       wipLimit: APP_STATE.wipLimit,
       // 標記看板已完成初始化:即使之後清空成 0 張,重新整理也不該再塞回範例資料
       initialized: true,
-      version: 2
+      version: SCHEMA_VERSION,
+
+      // ---- v3:同步用 ----
+      // 這些必須一起存,否則重新整理後「哪些還沒同步」就忘了
+      tombstones: APP_STATE.tombstones || [],
+      syncClock: APP_STATE.syncClock || 0,
+      deviceId: APP_STATE.deviceId || '',
+      lastSyncAt: APP_STATE.lastSyncAt || null,
+      syncBase: APP_STATE.syncBase || null,
+      pending: APP_STATE.pending || [],
+      conflicts: APP_STATE.conflicts || [],
+      syncError: APP_STATE.syncError || null,
+      retry: APP_STATE.retry || { attempts: 0, nextRetryAt: null }
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   } catch (e) {
@@ -34,7 +50,7 @@ function loadState() {
     raw = localStorage.getItem(STORAGE_KEY);
   } catch (e) {
     console.error('讀取資料失敗:', e);
-    alert('無法存取瀏覽器儲存空間: ' + e.message + '\n\n本次變更將不會被保存');
+    alert('無法存取瀏覽器儲存空間: ' + e.message + '\\n\\n本次變更將不會被保存');
     return false;
   }
 
@@ -69,30 +85,24 @@ function loadState() {
       if (typeof card.dueDate !== 'string') {
         card.dueDate = '';
       }
-      if (card.priority !== 'high' && card.priority !== 'medium' && card.priority !== 'low') {
+      if (['high', 'medium', 'low'].indexOf(card.priority) === -1) {
         card.priority = 'medium';
       }
 
-      // 學生情境的新欄位:舊資料一律補預設值,不能因為缺欄位就崩潰
+      // ---- 學生情境欄位(AC-14 ~ AC-20) ----
       card.type = normalizeType(card.type);
       if (typeof card.subject !== 'string') {
         card.subject = '';
       }
       card.estimateMin = normalizeEstimate(card.estimateMin);
-      // 舊資料的比賽卡片沒有報名欄位 → 視為已報名,避免既有卡片消失。
-      // 這裡刻意不回填任何報名相關日期,本應用程式完全不處理報名時程。
+      // 舊資料沒有報名欄位時:比賽卡片一律視為已報名(否則會被當成違規資料剔除),
+      // 其他類型沒有意義,固定 false。
       if (typeof card.registered !== 'boolean') {
         card.registered = card.type === 'contest';
       }
       card.subtasks = normalizeSubtasks(card.subtasks);
 
-      // 未報名的比賽不得寫入看板:即使資料裡明確存著 registered:false,
-      // 也不能讓它繞過新增時的規則重新出現在畫面上。先標記,迴圈結束後統一剔除並備份。
-      if (!isContestRegistered(card)) {
-        unregisteredContests.push(card);
-      }
-
-      // 已移除的狀態(待確認)→ 併回替代欄位,不讓卡片消失
+      // 舊版四欄的 'review' 狀態遷移到 'todo'
       if (LEGACY_STATUS_MAP[card.status]) {
         card.status = LEGACY_STATUS_MAP[card.status];
         migratedCount++;
@@ -112,6 +122,26 @@ function loadState() {
       } else {
         card.completedAt = null;
       }
+
+      // ---- 同步欄位(schema v3) ----
+      // 舊卡片沒有 rev 就當成 1(它至少被建立過一次)。
+      if (typeof card.rev !== 'number' || card.rev < 1) {
+        card.rev = 1;
+      }
+      if (typeof card.updatedAt !== 'number') {
+        card.updatedAt = Date.now();
+      }
+      if (typeof card.updatedBy !== 'string') {
+        card.updatedBy = '';
+      }
+      // 舊卡片的 updatedAt 是「最後一次編輯」,拿它當基準點是合理的近似
+      if (typeof card.createdAt !== 'number') {
+        card.createdAt = card.updatedAt;
+      }
+
+      if (!isContestRegistered(card)) {
+        unregisteredContests.push(card);
+      }
     });
 
     // 剔除未報名的比賽卡片;原始資料另存備份,不靜默刪掉使用者的內容
@@ -130,6 +160,34 @@ function loadState() {
     APP_STATE.wipLimit = (typeof parsed.wipLimit === 'number' && parsed.wipLimit > 0)
       ? parsed.wipLimit
       : 3;
+
+    // ---- 同步狀態還原 ----
+    // 任何一項壞掉都退回安全預設,不讓整個看板因為同步欄位而開不起來。
+    APP_STATE.tombstones = Array.isArray(parsed.tombstones)
+      ? parsed.tombstones.filter(t => t && typeof t.id === 'string')
+      : [];
+    APP_STATE.syncClock = typeof parsed.syncClock === 'number' ? parsed.syncClock : 0;
+    APP_STATE.deviceId = typeof parsed.deviceId === 'string' ? parsed.deviceId : '';
+    APP_STATE.lastSyncAt = typeof parsed.lastSyncAt === 'number' ? parsed.lastSyncAt : null;
+    APP_STATE.syncBase = (parsed.syncBase && typeof parsed.syncBase === 'object')
+      ? parsed.syncBase
+      : null;
+    APP_STATE.pending = Array.isArray(parsed.pending) ? parsed.pending : [];
+    APP_STATE.conflicts = Array.isArray(parsed.conflicts) ? parsed.conflicts : [];
+    APP_STATE.syncError = typeof parsed.syncError === 'string' ? parsed.syncError : null;
+    APP_STATE.retry = (parsed.retry && typeof parsed.retry === 'object')
+      ? {
+        attempts: typeof parsed.retry.attempts === 'number' ? parsed.retry.attempts : 0,
+        nextRetryAt: typeof parsed.retry.nextRetryAt === 'number' ? parsed.retry.nextRetryAt : null
+      }
+      : { attempts: 0, nextRetryAt: null };
+
+    // 已經有墓碑的 id 不該同時是活的卡片(雙重保險)
+    if (APP_STATE.tombstones.length > 0) {
+      const deadIds = APP_STATE.tombstones.map(t => t.id);
+      APP_STATE.cards = APP_STATE.cards.filter(card => deadIds.indexOf(card.id) === -1);
+    }
+
     return true;
 
   } catch (e) {
@@ -139,10 +197,11 @@ function loadState() {
       localStorage.setItem(STORAGE_KEY + '-corrupt-backup', raw);
     } catch (_) { /* 備份失敗不影響主流程 */ }
     alert('讀取儲存資料時發生錯誤: ' + e.message +
-          '\n\n原始資料已備份,將載入範例資料。');
+          '\\n\\n原始資料已備份,將載入範例資料。');
     return false;
   }
 }
+
 
 function loadExampleData() {
   // 範例資料就是學生真正會遇到的事:四類事項各至少一張,
@@ -166,7 +225,10 @@ function loadExampleData() {
       ],
       status: 'todo',
       createdAt: Date.now(),
-      updatedAt: Date.now()
+      updatedAt: Date.now(),
+      // 範例卡片也要有同步欄位,否則第一次同步會被誤判成「全部都是新的」
+      rev: 1,
+      updatedBy: ''
     },
     {
       id: generateId(),
@@ -187,7 +249,10 @@ function loadExampleData() {
       ],
       status: 'inProgress',
       createdAt: Date.now(),
-      updatedAt: Date.now()
+      updatedAt: Date.now(),
+      // 範例卡片也要有同步欄位,否則第一次同步會被誤判成「全部都是新的」
+      rev: 1,
+      updatedBy: ''
     },
     {
       id: generateId(),
@@ -208,7 +273,10 @@ function loadExampleData() {
       ],
       status: 'inProgress',
       createdAt: Date.now(),
-      updatedAt: Date.now()
+      updatedAt: Date.now(),
+      // 範例卡片也要有同步欄位,否則第一次同步會被誤判成「全部都是新的」
+      rev: 1,
+      updatedBy: ''
     },
     {
       id: generateId(),
@@ -224,7 +292,10 @@ function loadExampleData() {
       subtasks: [],
       status: 'todo',
       createdAt: Date.now(),
-      updatedAt: Date.now()
+      updatedAt: Date.now(),
+      // 範例卡片也要有同步欄位,否則第一次同步會被誤判成「全部都是新的」
+      rev: 1,
+      updatedBy: ''
     },
     {
       id: generateId(),
@@ -239,8 +310,13 @@ function loadExampleData() {
       registered: false,
       subtasks: [],
       status: 'done',
+      // 剛好在保留期內:顯示「剩 N 天後自動清除」,讓使用者一眼看到這個機制
+      completedAt: Date.now() - 2 * 86400000,
       createdAt: Date.now(),
-      updatedAt: Date.now()
+      updatedAt: Date.now(),
+      // 範例卡片也要有同步欄位,否則第一次同步會被誤判成「全部都是新的」
+      rev: 1,
+      updatedBy: ''
     }
   ];
   saveState();

@@ -42,6 +42,11 @@ function purgeExpiredDoneCards(options) {
     APP_STATE.selectedCardId = null;
   }
 
+  // 自動清除同樣要留墓碑。否則別台裝置下次同步會用它的舊資料把卡片復活,
+  // 使用者就會看到「清掉的卡片過幾天又回來了」這種無法解釋的行為。
+  const now = typeof opts.now === 'number' ? opts.now : Date.now();
+  ids.forEach(id => addTombstone(id, now, ensureDeviceId()));
+
   saveState();
   render();
   if (opts.announce !== false) {
