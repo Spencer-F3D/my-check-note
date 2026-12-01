@@ -359,10 +359,15 @@ fi
 
 # 日期必須用本地時區, 不能用 toISOString (UTC)。
 # 註解裡提到 toISOString 不算違規, 所以先去掉整行註解再檢查。
-if sed 's://.*::' "$SRC_FILE" | grep -qF "toISOString"; then
-  fail "程式碼仍使用 toISOString(UTC 日期, 會誤判逾期)"
+#
+# 唯一允許的例外是「匯出時間戳」:86-backup.js 的 exportedAt 只是備份檔的
+# 產生時間,不參與任何逾期判定,用 UTC ISO 字串反而是正確做法。
+# 因此這裡排除該行,而不是為了讓門禁通過去改一個沒有問題的實作。
+TOISO_HITS=$(sed 's://.*::' "$SRC_FILE" | grep -nF "toISOString" | grep -vF "exportedAt" || true)
+if [ -n "$TOISO_HITS" ]; then
+  fail "程式碼仍使用 toISOString(UTC 日期, 會誤判逾期): $(echo "$TOISO_HITS" | head -3 | tr '\n' ' ')"
 else
-  pass "日期使用本地時區(未使用 toISOString)"
+  pass "日期使用本地時區(未使用 toISOString, 匯出時間戳除外)"
 fi
 
 # ==================== Gate 11: 資料持久化與復原 ====================
@@ -370,10 +375,15 @@ echo "[Gate 11] 資料持久化與復原"
 require_all "localStorage 與歷史機制齊備" \
   "localStorage" "STORAGE_KEY" "corrupt-backup" "HISTORY_CAPACITY" "currentHistoryIndex"
 
-if has "version: 2"; then
-  pass "存檔帶版本號(version: 2)"
+# 存檔版本號:實作已改用 SCHEMA_VERSION 常數(目前 3),不再寫死字面值。
+# 門禁要驗的是「有版本號且寫進存檔」,不是「字面等於 2」——
+# 後者會在每次升 schema 時假失敗,逼人去改一個正確的實作。
+SCHEMA_DEF=$(grep -oE "^const SCHEMA_VERSION = [0-9]+;" "$JS_DIR/20-storage.js" 2>/dev/null | head -1)
+if [ -n "$SCHEMA_DEF" ] && has "version: SCHEMA_VERSION"; then
+  SCHEMA_NUM=$(echo "$SCHEMA_DEF" | sed -E 's/.*= ([0-9]+);/\1/')
+  pass "存檔帶版本號(SCHEMA_VERSION = $SCHEMA_NUM, 由常數單一來源提供)"
 else
-  fail "存檔缺少版本號"
+  fail "存檔缺少版本號(需要 20-storage.js 的 SCHEMA_VERSION 常數,且存檔以 version: SCHEMA_VERSION 寫入)"
 fi
 
 if has "JSON.parse(JSON.stringify("; then
@@ -1034,27 +1044,40 @@ fi
 echo "[Gate 18] 專案結構與版本一致性"
 
 # --- 18.1 目錄齊備 ---
-EXPECTED_CSS=(01-reset 02-layout 03-components 04-card 05-card-menu 06-student 07-retention 08-utilities 09-responsive)
-EXPECTED_JS=(00-config 10-utils 20-storage 30-history 40-cards 45-card-menu 50-filters 60-render 65-student 68-retention 70-board-events 80-modal 85-controls 88-bulk 90-bootstrap)
+# 這裡刻意「不」硬編碼檔案總數。前一版把 9 個 CSS / 15 個 JS 寫死在陣列裡,
+# 於是每次新增模組(例如同步那 5 個檔)門禁就假失敗,逼人來改門禁而不是改程式。
+# 正確做法是:實體檔案 ↔ index.html 引用 ↔ 磁碟實際數量,三者互相對帳,
+# 再額外要求幾個「架構錨點」必須存在。
+ANCHOR_CSS=(01-reset 03-components 09-responsive)
+ANCHOR_JS=(00-config 20-storage 60-render 90-bootstrap)
 
 CSS_MISSING=()
-for name in "${EXPECTED_CSS[@]}"; do
+for name in "${ANCHOR_CSS[@]}"; do
   [ -f "$CSS_DIR/$name.css" ] || CSS_MISSING+=("$name.css")
 done
 if [ ${#CSS_MISSING[@]} -eq 0 ]; then
-  pass "src/css 的 ${#EXPECTED_CSS[@]} 個樣式檔齊備"
+  pass "src/css 架構錨點齊備(${#ANCHOR_CSS[@]} 個關鍵樣式檔)"
 else
-  fail "缺少樣式檔: ${CSS_MISSING[*]}"
+  fail "缺少關鍵樣式檔: ${CSS_MISSING[*]}"
 fi
 
 JS_MISSING=()
-for name in "${EXPECTED_JS[@]}"; do
+for name in "${ANCHOR_JS[@]}"; do
   [ -f "$JS_DIR/$name.js" ] || JS_MISSING+=("$name.js")
 done
 if [ ${#JS_MISSING[@]} -eq 0 ]; then
-  pass "src/js 的 ${#EXPECTED_JS[@]} 個腳本檔齊備"
+  pass "src/js 架構錨點齊備(${#ANCHOR_JS[@]} 個關鍵腳本檔)"
 else
-  fail "缺少腳本檔: ${JS_MISSING[*]}"
+  fail "缺少關鍵腳本檔: ${JS_MISSING[*]}"
+fi
+
+# 磁碟上實際的檔案數(以目錄為準,不是寫死的常數)
+CSS_ON_DISK=$(find "$CSS_DIR" -maxdepth 1 -name '*.css' -type f | wc -l | tr -d ' ')
+JS_ON_DISK=$(find "$JS_DIR" -maxdepth 1 -name '*.js' -type f | wc -l | tr -d ' ')
+if [ "$CSS_ON_DISK" -gt 0 ] && [ "$JS_ON_DISK" -gt 0 ]; then
+  pass "src 目錄實體檔案: $CSS_ON_DISK 個 CSS、$JS_ON_DISK 個 JS"
+else
+  fail "src 目錄是空的(CSS=$CSS_ON_DISK, JS=$JS_ON_DISK)"
 fi
 
 # --- 18.2 index.html 不得殘留內嵌實作(已在 Gate 1b 驗過, 這裡再從「標籤數」確認) ---
@@ -1075,13 +1098,39 @@ else
   fail "腳本載入順序不對(第一個=$FIRST_JS, 最後一個=$LAST_JS)"
 fi
 
-# 15 個腳本標籤、8 個樣式標籤
+# 引用的標籤數必須等於磁碟上的實際檔案數,而且兩邊都要有東西。
 SCRIPT_TAGS=$(grep -cE '<script src="\./src/js/' "$INDEX")
 LINK_TAGS=$(grep -cE '<link rel="stylesheet" href="\./src/css/' "$INDEX")
-if [ "$SCRIPT_TAGS" -eq "${#EXPECTED_JS[@]}" ] && [ "$LINK_TAGS" -eq "${#EXPECTED_CSS[@]}" ]; then
-  pass "index.html 引用 ${LINK_TAGS} 個樣式與 ${SCRIPT_TAGS} 個腳本, 數量與檔案一致"
+if [ "$SCRIPT_TAGS" -eq "$JS_ON_DISK" ] && [ "$LINK_TAGS" -eq "$CSS_ON_DISK" ]; then
+  pass "index.html 引用 $LINK_TAGS 個樣式與 $SCRIPT_TAGS 個腳本, 數量與磁碟一致"
 else
-  fail "引用數量不符(樣式 $LINK_TAGS/${#EXPECTED_CSS[@]}, 腳本 $SCRIPT_TAGS/${#EXPECTED_JS[@]})"
+  fail "引用數量不符(樣式 $LINK_TAGS/磁碟 $CSS_ON_DISK, 腳本 $SCRIPT_TAGS/磁碟 $JS_ON_DISK)"
+fi
+
+# 反向檢查:每個 src/js 檔都必須真的被 index.html 載入,否則就是死檔。
+# 這一項比「數目相等」更強 —— 數目相等也可能是一漏一多剛好抵銷。
+UNREF_JS=()
+for f in "$JS_DIR"/*.js; do
+  [ -f "$f" ] || continue
+  base=$(basename "$f")
+  grep -qF "./src/js/$base" "$INDEX" || UNREF_JS+=("$base")
+done
+if [ ${#UNREF_JS[@]} -eq 0 ]; then
+  pass "每個 src/js 檔都被 index.html 載入(無死檔)"
+else
+  fail "有腳本檔沒被載入: ${UNREF_JS[*]}"
+fi
+
+UNREF_CSS=()
+for f in "$CSS_DIR"/*.css; do
+  [ -f "$f" ] || continue
+  base=$(basename "$f")
+  grep -qF "./src/css/$base" "$INDEX" || UNREF_CSS+=("$base")
+done
+if [ ${#UNREF_CSS[@]} -eq 0 ]; then
+  pass "每個 src/css 檔都被 index.html 載入(無死檔)"
+else
+  fail "有樣式檔沒被載入: ${UNREF_CSS[*]}"
 fi
 
 # --- 18.4 APP_VERSION 單一來源 ---
@@ -1159,6 +1208,73 @@ if [ "$NO_HEADER" -eq 0 ]; then
   pass "每個原始碼檔都有檔頭註解"
 else
   fail "有 $NO_HEADER 個檔案沒有檔頭註解"
+fi
+
+# --- 18.9 Service Worker 的快取版本號 ---
+# sw.js 跑在獨立的 Service Worker 全域環境,讀不到 00-config.js 的 APP_VERSION,
+# 所以它自己手寫了一份 APP_VERSION_FOR_CACHE。這是「無法避免的重複」,
+# 也正因為無法避免,漏改的風險最高 —— 必須由門禁單獨盯住。
+SW_FILE="$ROOT_DIR/sw.js"
+if [ -f "$SW_FILE" ]; then
+  SW_VER=$(grep -oE "APP_VERSION_FOR_CACHE = 'v[0-9]+\.[0-9]+\.[0-9]+'" "$SW_FILE" | head -1 | sed -E "s/.*'v([^']+)'.*/\1/")
+  if [ -z "$SW_VER" ]; then
+    fail "sw.js 找不到 APP_VERSION_FOR_CACHE 版本常數"
+  elif [ "$SW_VER" = "$APP_VERSION_VALUE" ]; then
+    pass "sw.js 快取版本 v$SW_VER 與 APP_VERSION 一致"
+  else
+    fail "sw.js 快取版本是 'v$SW_VER', 應為 v$APP_VERSION_VALUE(改版忘了改這裡,使用者會一直拿到舊快取)"
+  fi
+
+  # CORE_ASSETS 必須覆蓋所有 src/css/*.css 與 src/js/*.js,否則斷網時缺檔。
+  SW_MISSING=()
+  for f in "$CSS_DIR"/*.css "$JS_DIR"/*.js; do
+    [ -f "$f" ] || continue
+    base=$(basename "$f")
+    grep -qF "$base" "$SW_FILE" || SW_MISSING+=("$base")
+  done
+  if [ ${#SW_MISSING[@]} -eq 0 ]; then
+    pass "sw.js 的 CORE_ASSETS 涵蓋全部 $((CSS_ON_DISK + JS_ON_DISK)) 個原始碼檔"
+  else
+    fail "sw.js 的 CORE_ASSETS 漏了: ${SW_MISSING[*]}"
+  fi
+else
+  fail "找不到 sw.js(PWA 離線能力已宣告為 AC-25 的驗收項)"
+fi
+
+# --- 18.10 PWA manifest 與圖示 ---
+MANIFEST="$ROOT_DIR/manifest.webmanifest"
+if [ -f "$MANIFEST" ]; then
+  pass "manifest.webmanifest 存在"
+  # manifest 宣告的圖示檔案必須真的存在,否則安裝時才發現破圖。
+  MANIFEST_ICON_MISSING=()
+  for icon in $(grep -oE '"src": *"[^"]+"' "$MANIFEST" | sed -E 's/.*"([^"]+)"$/\1/'); do
+    rel=$(echo "$icon" | sed 's|^\./||')
+    [ -f "$ROOT_DIR/$rel" ] || MANIFEST_ICON_MISSING+=("$rel")
+  done
+  if [ ${#MANIFEST_ICON_MISSING[@]} -eq 0 ]; then
+    pass "manifest 宣告的圖示檔全部存在"
+  else
+    fail "manifest 宣告的圖示不存在: ${MANIFEST_ICON_MISSING[*]}"
+  fi
+else
+  fail "找不到 manifest.webmanifest"
+fi
+
+# --- 18.11 Android 打包清單:assets 必須涵蓋 PWA 三件套 ---
+BUILD_APK="$ROOT_DIR/android/build-apk.sh"
+if [ -f "$BUILD_APK" ]; then
+  APK_MISSING=()
+  for extra in sw.js manifest.webmanifest; do
+    grep -qF "$extra" "$BUILD_APK" || APK_MISSING+=("$extra")
+  done
+  grep -qF 'src/icons' "$BUILD_APK" || APK_MISSING+=("src/icons/")
+  if [ ${#APK_MISSING[@]} -eq 0 ]; then
+    pass "android/build-apk.sh 會把 sw.js / manifest / icons 一併打包"
+  else
+    fail "android/build-apk.sh 沒有打包: ${APK_MISSING[*]}"
+  fi
+else
+  fail "找不到 android/build-apk.sh"
 fi
 
 # 移除合併暫存檔(mktemp 開的檔在 /tmp, 不屬於專案, 一併清掉)

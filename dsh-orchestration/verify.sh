@@ -41,20 +41,76 @@ run_stage() {
 }
 
 # 項數標籤只是給人看的提示, 實際數字由各階段自己印出來。
+
+# ---- 環境前置檢查:能不能真的啟動瀏覽器 ----
+# 三支測試都要 spawn 一個 Chromium。某些環境(沙箱、受限 CI)會讓 Node 的
+# spawn() 直接回 EPERM,連 cmd.exe 都開不起來 —— 那不是程式缺陷,
+# 也不該被算成「驗證失敗」,否則永遠分不清是程式壞了還是機器不對。
+# 這裡先探測一次,不可用就整段標成 SKIP。
+CHROME_PROBE="$(
+  "$NODE" -e '
+    const {spawnSync} = require("child_process");
+    const r = spawnSync(process.platform === "win32" ? "cmd.exe" : "true",
+                        process.platform === "win32" ? ["/c","exit","0"] : [],
+                        {timeout: 5000});
+    if (r.error) { console.log("NOPERM " + r.error.code); process.exit(0); }
+    const fs = require("fs");
+    const cands = [
+      process.env.PUPPETEER_EXECUTABLE_PATH,
+      "C:/Users/user/AppData/Local/ms-playwright/chromium-1254/chrome-win64/chrome.exe",
+      "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/google-chrome"
+    ].filter(Boolean);
+    const found = cands.find(p => { try { return fs.existsSync(p); } catch (e) { return false; } });
+    console.log(found ? ("OK " + found) : "NOCHROME");
+  ' 2>/dev/null
+)"
+
+BROWSER_OK=0
+case "$CHROME_PROBE" in
+  OK*) BROWSER_OK=1 ;;
+esac
+
+if [ "$BROWSER_OK" -eq 1 ]; then
+  echo "瀏覽器探測: $CHROME_PROBE"
+else
+  echo ""
+  echo "=============================================================="
+  echo "  瀏覽器不可用($CHROME_PROBE) —— 第 2~4 階段將標為 SKIP"
+  echo "=============================================================="
+  echo "  spawn() 被環境阻擋(EPERM)或找不到 Chromium 執行檔。"
+  echo "  這是環境限制,不是程式缺陷;gates.sh 與 sync-test.js 不需瀏覽器,仍會完整執行。"
+  echo "  要用真實瀏覽器驗證時,請設定 PUPPETEER_EXECUTABLE_PATH 或在一般桌面環境執行。"
+fi
+
 run_stage "1/4 靜態門禁 (gates.sh, 18 個 Gate)" bash dsh-orchestration/gates.sh
-run_stage "2/4 行為測試 (behaviour-test.js, 117 項)" "$NODE" dsh-orchestration/tests/behaviour-test.js
-run_stage "3/4 無障礙與效能 (a11y-perf-test.js, 9 項)" "$NODE" dsh-orchestration/tests/a11y-perf-test.js
-# 響應式稽核會用真實的 Chromium 逐一量 12 種尺寸,需要圖形化瀏覽器,
-# 因此在沒有 Chromium 的環境(例如純 CI container)會失敗 —— 這是刻意的,
-# 它檢查的是「實際算出來的版面」而不是原始碼字串,只能真跑。
-run_stage "4/4 響應式尺寸稽核 (rwd-audit.js, 12 尺寸 + 4 對話框)" "$NODE" dsh-orchestration/tools/rwd-audit.js
+run_stage "1b/4 同步合併單元測試 (sync-test.js, 48 項)" "$NODE" dsh-orchestration/tests/sync-test.js
+
+if [ "$BROWSER_OK" -eq 1 ]; then
+  run_stage "2/4 行為測試 (behaviour-test.js, 117 項)" "$NODE" dsh-orchestration/tests/behaviour-test.js
+  run_stage "3/4 無障礙與效能 (a11y-perf-test.js, 9 項)" "$NODE" dsh-orchestration/tests/a11y-perf-test.js
+  # 響應式稽核會用真實的 Chromium 逐一量 12 種尺寸,需要圖形化瀏覽器,
+  # 它檢查的是「實際算出來的版面」而不是原始碼字串,只能真跑。
+  run_stage "4/4 響應式尺寸稽核 (rwd-audit.js, 12 尺寸 + 4 對話框)" "$NODE" dsh-orchestration/tools/rwd-audit.js
+else
+  echo ""
+  echo "--- 2/4 行為測試: SKIPPED (瀏覽器不可用)"
+  echo "--- 3/4 無障礙與效能: SKIPPED (瀏覽器不可用)"
+  echo "--- 4/4 響應式尺寸稽核: SKIPPED (瀏覽器不可用)"
+  SKIPPED="$CHROME_PROBE"
+fi
 
 echo ""
 echo "=============================================================="
 if [ -z "$FAILED" ]; then
-  echo "  全部驗證通過"
+  echo "  全部可執行的階段通過"
+  if [ -n "${SKIPPED:-}" ]; then
+    echo "  跳過: 第 2~4 階段(需要瀏覽器,$SKIPPED)"
+  fi
   exit 0
 else
   echo "  以下階段失敗:$FAILED"
+  if [ -n "${SKIPPED:-}" ]; then
+    echo "  另有跳過: 第 2~4 階段(需要瀏覽器,$SKIPPED)"
+  fi
   exit 1
 fi

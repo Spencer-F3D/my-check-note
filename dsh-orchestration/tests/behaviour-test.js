@@ -444,6 +444,9 @@ async function main() {
   const clipCheck = await evaluate(`
     (()=>{
       const card = document.querySelector('.card');
+      // 若卡片太靠視窗底部,選單會自動向上翻轉(card-menu-up),
+      // 這是產品行為而不是裁切問題;先捲動到卡片完整可見再開選單。
+      card.scrollIntoView({block: 'center'});
       card.querySelector('.card-menu-btn').click();
       const menu = card.querySelector('.card-menu');
       const mr = menu.getBoundingClientRect();
