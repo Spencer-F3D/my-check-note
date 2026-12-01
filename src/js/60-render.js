@@ -295,6 +295,13 @@ function updateTagFilter() {
 }
 
 function focusCard(cardId) {
-  const el = document.querySelector('.card[data-card-id="' + cardId + '"]');
+  if (!cardId) return;
+  // cardId 會進到 CSS 選擇器裡,必須先跳脫。若不是用 CSS.escape,
+  // 任何含引號或反斜線的 id 都會讓 querySelector 丟出 SyntaxError,
+  // 整個「新增/編輯後把焦點移回卡片」的流程就中斷了。
+  const safeId = (typeof CSS !== 'undefined' && CSS.escape)
+    ? CSS.escape(cardId)
+    : String(cardId).replace(/["\\]/g, '\\$&');
+  const el = document.querySelector('.card[data-card-id="' + safeId + '"]');
   if (el) el.focus();
 }

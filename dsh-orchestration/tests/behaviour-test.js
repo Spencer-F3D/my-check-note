@@ -271,17 +271,47 @@ async function main() {
     (await evaluate(`APP_STATE.cards.length`)) === 2);
 
   // =================================================== 10. corrupt data
-  await evaluate(`localStorage.setItem('weeklyTaskBoard', '{"cards":[{"id":"x"}]}');`);
+  // 這裡刻意分成兩種壞法,因為它們的處理方式不同,也都該被驗證:
+  //
+  //   (a) 單張卡片壞掉(缺 title/status)→ 只跳過那一張,其餘照常載入。
+  //       這是「部分損壞」,不該讓使用者賠掉整本筆記本。
+  //   (b) 整個 JSON 壞掉(無法解析)→ 才走「備份原始字串 + 載入範例資料」。
+  await evaluate(`
+    localStorage.setItem('weeklyTaskBoard', JSON.stringify({
+      cards:[
+        {id:'x'},
+        {id:'ok1',title:'好卡片',status:'todo',priority:'low',tags:[],notes:'',dueDate:''}
+      ],
+      wipLimit:3,initialized:true
+    }));
+  `);
   await evaluate(`window.alert = () => {};`);
   await reload().catch(() => {});
   await sleep(400);
   check('corrupt storage recovers without crashing',
     (await evaluate(`Array.isArray(APP_STATE.cards)`)) === true);
-  check('corrupt payload backed up before overwrite',
+  // 部分損壞:好卡片要留下來,壞卡片被隔離而不是拖垮全部
+  check('single bad card does not wipe the whole board',
+    (await evaluate(`APP_STATE.cards.length`)) === 1 &&
+    (await evaluate(`APP_STATE.cards[0].id`)) === 'ok1',
+    await evaluate(`JSON.stringify(APP_STATE.cards.map(c=>c.id))`));
+  check('skipped bad card is backed up for recovery',
+    (await evaluate(`localStorage.getItem('weeklyTaskBoard-invalid-backup') !== null`)) === true);
+
+  // 完全無法解析的檔案 → 走備份原始字串那條路
+  await evaluate(`
+    localStorage.removeItem('weeklyTaskBoard-invalid-backup');
+    localStorage.setItem('weeklyTaskBoard', '{"cards":[{"id":"x"');
+  `);
+  await reload().catch(() => {});
+  await sleep(400);
+  check('unparsable payload backed up before overwrite',
     (await evaluate(`localStorage.getItem('weeklyTaskBoard-corrupt-backup') !== null`)) === true);
 
   // =================================================== 11. local date
-  await evaluate(`localStorage.removeItem('weeklyTaskBoard'); localStorage.removeItem('weeklyTaskBoard-corrupt-backup');`);
+  await evaluate(`localStorage.removeItem('weeklyTaskBoard');
+    localStorage.removeItem('weeklyTaskBoard-corrupt-backup');
+    localStorage.removeItem('weeklyTaskBoard-invalid-backup');`);
   await reload();
   const dateInfo = JSON.parse(await evaluate(`
     (()=>{

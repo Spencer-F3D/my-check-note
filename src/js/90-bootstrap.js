@@ -10,6 +10,21 @@ let retentionPurgedAtLoad = 0;
 
 
 // ==================== 初始化 ====================
+// 綁定事件的統一入口。原本全篇都是
+//   document.getElementById('x').addEventListener(...)
+// 只要有一個 id 在 HTML 裡被改名或漏掉,啟動就會在那一行丟出
+// TypeError 並中斷,後面所有的事件(包括渲染與同步)全部不會綁上,
+// 使用者看到的是「開得起來但每一顆按鈕都沒反應」。
+// 走這個入口的話,缺元素只會少一個功能,並留一行 console 警告。
+function on(id, eventName, handler) {
+  const el = document.getElementById(id);
+  if (!el) {
+    console.warn('[看板] 找不到元素 #' + id + ',已略過 ' + eventName + ' 事件綁定');
+    return null;
+  }
+  el.addEventListener(eventName, handler);
+  return el;
+}
 function init() {
   const loaded = loadState();
   // 只有在「從未存過資料」或「資料壞掉」時才載入範例資料。
@@ -23,13 +38,14 @@ function init() {
 
   resetHistory();
 
-  document.getElementById('addCardBtn').addEventListener('click', openAddModal);
-  document.getElementById('closeModalBtn').addEventListener('click', closeModal);
-  document.getElementById('cancelModalBtn').addEventListener('click', closeModal);
-  document.getElementById('cardForm').addEventListener('submit', handleFormSubmit);
+  on('addCardBtn', 'click', openAddModal);
+  on('closeModalBtn', 'click', closeModal);
+  on('cancelModalBtn', 'click', closeModal);
+  on('cardForm', 'submit', handleFormSubmit);
 
-  document.getElementById('deleteCardBtn').addEventListener('click', () => {
-    const id = document.getElementById('cardId').value;
+  on('deleteCardBtn', 'click', () => {
+    const idField = document.getElementById('cardId');
+    const id = idField ? idField.value : '';
     const card = APP_STATE.cards.find(c => c.id === id);
     if (card && confirm('確定要刪除「' + card.title + '」嗎?')) {
       deleteCard(id);
@@ -37,18 +53,18 @@ function init() {
     }
   });
 
-  document.getElementById('searchBox').addEventListener('input', handleSearchChange);
-  document.getElementById('priorityFilter').addEventListener('change', handlePriorityFilterChange);
-  document.getElementById('tagFilter').addEventListener('change', handleTagFilterChange);
-  document.getElementById('resetFilterBtn').addEventListener('click', resetFilters);
-  document.getElementById('typeFilter').addEventListener('change', handleTypeFilterChange);
+  on('searchBox', 'input', handleSearchChange);
+  on('priorityFilter', 'change', handlePriorityFilterChange);
+  on('tagFilter', 'change', handleTagFilterChange);
+  on('resetFilterBtn', 'click', resetFilters);
+  on('typeFilter', 'change', handleTypeFilterChange);
 
   // 學生情境:類型切換時才顯示「我已報名」,批量新增同理
-  document.getElementById('cardType').addEventListener('change', syncFormTypeVisibility);
-  document.getElementById('bulkType').addEventListener('change', syncBulkTypeVisibility);
-  document.getElementById('addSubtaskBtn').addEventListener('click', () => {
+  on('cardType', 'change', syncFormTypeVisibility);
+  on('bulkType', 'change', syncBulkTypeVisibility);
+  on('addSubtaskBtn', 'click', () => {
     modalSubtasks.push({
-      id: 'sub-' + Math.random().toString(36).substr(2, 9),
+      id: 'sub-' + randomToken(9),
       title: '',
       done: false
     });
@@ -57,16 +73,16 @@ function init() {
     if (inputs.length) inputs[inputs.length - 1].focus();
   });
 
-  document.getElementById('bulkAddBtn').addEventListener('click', openBulkModal);
-  document.getElementById('bulkForm').addEventListener('submit', handleBulkSubmit);
-  document.getElementById('closeBulkBtn').addEventListener('click', closeBulkModal);
-  document.getElementById('cancelBulkBtn').addEventListener('click', closeBulkModal);
-  document.getElementById('bulkModal').addEventListener('click', e => {
+  on('bulkAddBtn', 'click', openBulkModal);
+  on('bulkForm', 'submit', handleBulkSubmit);
+  on('closeBulkBtn', 'click', closeBulkModal);
+  on('cancelBulkBtn', 'click', closeBulkModal);
+  on('bulkModal', 'click', e => {
     if (e.target.id === 'bulkModal') closeBulkModal();
   });
 
   // 今日焦點:點一下直接跳到看板上那張卡片
-  document.getElementById('focusList').addEventListener('click', e => {
+  on('focusList', 'click', e => {
     if (!e.target || typeof e.target.closest !== 'function') return;
     const item = e.target.closest('.focus-item');
     if (!item) return;
@@ -77,12 +93,11 @@ function init() {
     announce('已跳到卡片');
   });
 
-  const wipInput = document.getElementById('wipLimitInput');
-  wipInput.addEventListener('change', handleWipLimitChange);
-  wipInput.addEventListener('blur', handleWipLimitChange);
+  const wipInput = on('wipLimitInput', 'change', handleWipLimitChange);
+  if (wipInput) wipInput.addEventListener('blur', handleWipLimitChange);
 
-  document.getElementById('undoBtn').addEventListener('click', undo);
-  document.getElementById('clearBtn').addEventListener('click', handleClearData);
+  on('undoBtn', 'click', undo);
+  on('clearBtn', 'click', handleClearData);
 
   // ---- 同步 ----
   const syncSettingsBtn = document.getElementById('syncSettingsBtn');
@@ -158,7 +173,7 @@ function init() {
   }
 
   // 點擊對話框背景關閉
-  document.getElementById('cardModal').addEventListener('click', e => {
+  on('cardModal', 'click', e => {
     if (e.target.id === 'cardModal') closeModal();
   });
 
@@ -173,8 +188,11 @@ function init() {
     if (e.key === 'Escape') {
       // 選單優先於對話框收合
       if (openMenuCardId) {
+        const safeId = (typeof CSS !== 'undefined' && CSS.escape)
+          ? CSS.escape(openMenuCardId)
+          : String(openMenuCardId).replace(/["\\]/g, '\\$&');
         const btn = document.querySelector(
-          '.card[data-card-id="' + openMenuCardId + '"] .card-menu-btn'
+          '.card[data-card-id="' + safeId + '"] .card-menu-btn'
         );
         closeAllCardMenus();
         if (btn) btn.focus();
@@ -182,7 +200,7 @@ function init() {
       }
 
       const bulkModal = document.getElementById('bulkModal');
-      if (bulkModal.classList.contains('active')) {
+      if (bulkModal && bulkModal.classList.contains('active')) {
         closeBulkModal();
         return;
       }
@@ -200,7 +218,7 @@ function init() {
       }
 
       const modal = document.getElementById('cardModal');
-      if (modal.classList.contains('active')) closeModal();
+      if (modal && modal.classList.contains('active')) closeModal();
       return;
     }
 
@@ -261,6 +279,11 @@ function init() {
   if (skippedUnregisteredCount > 0) {
     startupNotes.push('有 ' + skippedUnregisteredCount +
       ' 張未報名的比賽沒有寫入看板,原始資料已備份');
+  }
+  if (skippedInvalidCount > 0) {
+    startupNotes.push('有 ' + skippedInvalidCount +
+      ' 張卡片資料損壞已略過(其餘資料正常載入),原始內容已備份');
+    console.warn('[看板] 略過 ' + skippedInvalidCount + ' 張損壞的卡片');
   }
   if (migratedCount > 0) {
     startupNotes.push('已將 ' + migratedCount + ' 張「待確認」卡片移至「待辦」');

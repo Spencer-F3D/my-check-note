@@ -28,7 +28,17 @@ function buildBackupPayload() {
       wipLimit: APP_STATE.wipLimit,
       version: SCHEMA_VERSION,
       tombstones: APP_STATE.tombstones || [],
-      syncClock: APP_STATE.syncClock || 0
+      syncClock: APP_STATE.syncClock || 0,
+      // 同步狀態也要一起帶走,否則「匯出 → 換手機 → 匯入 → 同步」
+      // 會失去基準點:syncBase 是 null,每一張卡片在合併時都被視為
+      // 「基準裡沒有 = 新出現」,遠端那份舊資料就有機會把剛匯入的內容蓋掉。
+      lastSyncAt: APP_STATE.lastSyncAt,
+      syncBase: APP_STATE.syncBase || null,
+      pending: APP_STATE.pending || [],
+      conflicts: APP_STATE.conflicts || [],
+      // 純參考用。匯入時不會採用(身分必須留在本機),但留著可以讓
+      // 使用者在檔案裡看出「這份備份是哪台裝置匯出的」。
+      deviceId: APP_STATE.deviceId || ''
     }
   };
 }
@@ -106,7 +116,14 @@ function parseBackup(text) {
     ok: true,
     cards: data.cards,
     wipLimit: typeof data.wipLimit === 'number' && data.wipLimit > 0 ? data.wipLimit : 3,
-    tombstones: Array.isArray(data.tombstones) ? data.tombstones : []
+    tombstones: Array.isArray(data.tombstones) ? data.tombstones : [],
+    // 舊版備份檔沒有這些欄位,一律給安全預設:
+    // syncBase = null 代表「沒有基準」,合併時會走保守路線(全部視為變更)。
+    lastSyncAt: typeof data.lastSyncAt === 'number' ? data.lastSyncAt : null,
+    syncBase: (data.syncBase && typeof data.syncBase === 'object') ? data.syncBase : null,
+    pending: Array.isArray(data.pending) ? data.pending : [],
+    conflicts: Array.isArray(data.conflicts) ? data.conflicts : [],
+    syncClock: typeof data.syncClock === 'number' ? data.syncClock : 0
   };
 }
 
@@ -119,11 +136,32 @@ function applyBackup(backup) {
   commitChange(() => {
     APP_STATE.cards = backup.cards;
     APP_STATE.wipLimit = backup.wipLimit;
+
     // 匯入的資料可能帶著別的裝置的墓碑;保留它們,
     // 否則那些「已經刪掉的卡片」會在下次同步被復活。
-    if (Array.isArray(backup.tombstones) && backup.tombstones.length > 0) {
+    //
+    // 這裡刻意「無條件覆蓋」而不是只在 length > 0 時才覆蓋:
+    // 備份檔的 tombstones 是空陣列,代表「匯出當下沒有任何刪除紀錄」,
+    // 那是一個有效的事實,必須套用。只看長度的寫法會讓本機殘留的舊墓碑
+    // 活下來,下次同步就會把遠端「已經被刪掉、但本機還記著」的卡片
+    // 當成新資料又推回去。
+    if (Array.isArray(backup.tombstones)) {
       APP_STATE.tombstones = backup.tombstones;
     }
+
+    // 同步中繼資料一併還原,讓匯入後的狀態與匯出當下一致
+    APP_STATE.syncClock = backup.syncClock || 0;
+    APP_STATE.syncBase = backup.syncBase;
+    APP_STATE.lastSyncAt = backup.lastSyncAt;
+    APP_STATE.pending = Array.isArray(backup.pending) ? backup.pending : [];
+    APP_STATE.conflicts = Array.isArray(backup.conflicts) ? backup.conflicts : [];
+    // 匯入的殘留退避狀態不該延續,重新開始計算
+    APP_STATE.retry = { attempts: 0, nextRetryAt: null };
+    APP_STATE.syncError = null;
+
+    // deviceId 刻意不覆蓋:那是「這台裝置」的身分。如果匯入時把別台
+    // 裝置的 id 一起吃進來,兩台裝置會用同一個身分寫入,updatedBy
+    // 的決勝鍵就失去意義,衝突判定也會跟著錯。
   });
 
   announce('已匯入 ' + backup.cards.length + ' 張卡片,可按復原回到匯入前');

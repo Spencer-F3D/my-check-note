@@ -11,7 +11,7 @@
  * 使用者永遠看不到更新。activate 時順手清掉所有舊快取。
  */
 
-const APP_VERSION_FOR_CACHE = 'v1.2.0';
+const APP_VERSION_FOR_CACHE = 'v1.2.1';
 const CACHE_NAME = 'my-check-note-' + APP_VERSION_FOR_CACHE;
 
 // 首次安裝就要有的核心檔案。少列一個,離線時就會缺那一塊。
@@ -75,12 +75,15 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   const request = event.request;
 
-  // 只處理同源的 GET。GitHub API(同步)一定要走網路,絕不快取 ——
-  // 快取同步資料會讓使用者看到過期的看板,比沒有同步更糟。
+  // 只處理同源的 GET。同步相關的請求(api.github.com 與
+  // gist.githubusercontent.com)一律不快取 —— 快取同步資料會讓使用者
+  // 看到過期的看板,比沒有同步更糟。
+  // 那些是跨來源請求,本來就在下面 origin 判斷時被排除;
+  // 明確寫出來是為了讓「為什麼不快取」這件事留在程式碼裡,而不是靠
+  // 一個隱含的副作用。
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (url.hostname === 'api.github.com') return;
 
   event.respondWith(
     caches.match(request).then(cached => {

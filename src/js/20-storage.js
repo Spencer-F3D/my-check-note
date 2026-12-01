@@ -12,6 +12,10 @@ let migratedCount = 0;
 
 let skippedUnregisteredCount = 0;
 
+// 載入時被判定為壞資料而跳過的卡片數。這些卡片不會消失,原始內容
+// 備份在 STORAGE_KEY + '-invalid-backup',啟動時會提示使用者。
+let skippedInvalidCount = 0;
+
 // schema 版本。改動卡片/狀態結構時務必 +1,並在 loadState 加上遷移。
 const SCHEMA_VERSION = 3;
 
@@ -50,7 +54,7 @@ function loadState() {
     raw = localStorage.getItem(STORAGE_KEY);
   } catch (e) {
     console.error('讀取資料失敗:', e);
-    alert('無法存取瀏覽器儲存空間: ' + e.message + '\\n\\n本次變更將不會被保存');
+    alert('無法存取瀏覽器儲存空間: ' + e.message + '\n\n本次變更將不會被保存');
     return false;
   }
 
@@ -69,12 +73,19 @@ function loadState() {
 
     // 逐張驗證,並就地補齊缺漏的可選欄位
     const unregisteredContests = [];
+    // 壞掉的卡片單獨挑出來,不讓它毀掉整個看板。
+    // 原本的做法是直接 throw,一張卡片壞掉就等於全部資料都讀不進來,
+    // 使用者看到的是「載入失敗 → 換成範例資料」,等於整本筆記本消失。
+    // 現在改成:壞卡跳過並備份,其餘正常載入。
+    const invalidCards = [];
     parsed.cards.forEach((card, index) => {
       if (!card || typeof card !== 'object') {
-        throw new Error('第 ' + (index + 1) + ' 張卡片格式錯誤(應為物件)');
+        invalidCards.push({ index: index, reason: '不是物件', card: card });
+        return;
       }
       if (!card.id || !card.title || !card.status) {
-        throw new Error('第 ' + (index + 1) + ' 張卡片資料不完整(缺少 id/title/status)');
+        invalidCards.push({ index: index, reason: '缺少 id/title/status', card: card });
+        return;
       }
       if (!Array.isArray(card.tags)) {
         card.tags = [];
@@ -108,7 +119,12 @@ function loadState() {
         migratedCount++;
       }
       if (STATUS_ORDER.indexOf(card.status) === -1) {
-        throw new Error('第 ' + (index + 1) + ' 張卡片的狀態「' + card.status + '」無法辨識');
+        invalidCards.push({
+          index: index,
+          reason: '狀態「' + card.status + '」無法辨識',
+          card: card
+        });
+        return;
       }
 
       // 完成時間:舊資料沒有這個欄位時,以 updatedAt 回填。
@@ -143,6 +159,19 @@ function loadState() {
         unregisteredContests.push(card);
       }
     });
+
+    // 剔除壞掉的卡片,原始內容另存備份
+    if (invalidCards.length > 0) {
+      const badSet = invalidCards.map(item => item.index);
+      parsed.cards = parsed.cards.filter((_, i) => badSet.indexOf(i) === -1);
+      skippedInvalidCount = invalidCards.length;
+      try {
+        localStorage.setItem(
+          STORAGE_KEY + '-invalid-backup',
+          JSON.stringify(invalidCards)
+        );
+      } catch (_) { /* 備份失敗不影響主流程 */ }
+    }
 
     // 剔除未報名的比賽卡片;原始資料另存備份,不靜默刪掉使用者的內容
     if (unregisteredContests.length > 0) {
@@ -197,7 +226,7 @@ function loadState() {
       localStorage.setItem(STORAGE_KEY + '-corrupt-backup', raw);
     } catch (_) { /* 備份失敗不影響主流程 */ }
     alert('讀取儲存資料時發生錯誤: ' + e.message +
-          '\\n\\n原始資料已備份,將載入範例資料。');
+          '\n\n原始資料已備份,將載入範例資料。');
     return false;
   }
 }

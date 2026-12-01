@@ -73,7 +73,7 @@ function loadSandbox() {
   sandbox.render = function () { sandbox.__renders = (sandbox.__renders || 0) + 1; };
   sandbox.announce = function () {};
   sandbox.updateSyncUI = function (extra) { sandbox.__lastSyncUI = extra || {}; };
-  sandbox.APP_VERSION = '1.2.0';
+  sandbox.APP_VERSION = '1.2.1';
 
   return sandbox;
 }
@@ -392,6 +392,122 @@ function ids(list) {
       sandbox4.APP_STATE.tombstones.length === 1 &&
       sandbox4.APP_STATE.tombstones[0].id === 'fresh',
       sandbox4.APP_STATE.tombstones.map(t => t.id));
+  }
+
+  console.log('=== 回歸:就地編輯也必須被追蹤到 ===');
+
+  // --- 22. mutator 就地改欄位時,trackChange 要比對得出差異 ---
+  // 這一項守的是 commitChange 的深拷貝。用 slice() 做「改動前」快照時,
+  // 這裡會得到 touched=0、rev 不增加,pending 不會有這個 id ——
+  // 症狀是「新增會同步、編輯不會同步」,而且完全沒有錯誤訊息。
+  {
+    const sandbox5 = loadSandbox();
+    sandbox5.APP_STATE.cards = [
+      { id: 'c1', title: '原本的標題', status: 'todo', priority: 'medium',
+        tags: [], notes: '', dueDate: '', rev: 1, updatedAt: 1, updatedBy: 'dev-a' }
+    ];
+    // 模擬 30-history.js commitChange 的做法:先深拷貝,再就地修改
+    const before = JSON.parse(JSON.stringify(sandbox5.APP_STATE.cards));
+    sandbox5.APP_STATE.cards[0].title = '改過的標題';
+    const touched = sandbox5.trackChange(before);
+    const card = sandbox5.APP_STATE.cards[0];
+    check('就地編輯會被算成一次變更', touched === 1, touched);
+    check('就地編輯後 rev 有增加', card.rev === 2, card.rev);
+    check('就地編輯後進入待同步清單',
+      sandbox5.APP_STATE.pending.indexOf('c1') !== -1,
+      sandbox5.APP_STATE.pending);
+
+    // 反面驗證:沒改內容就不該產生變更(否則每存一次檔就 rev+1)
+    const before2 = JSON.parse(JSON.stringify(sandbox5.APP_STATE.cards));
+    const touched2 = sandbox5.trackChange(before2);
+    check('沒有實際改動時不算變更', touched2 === 0, touched2);
+  }
+
+  console.log('=== 回歸:衝突清單不重複累積 ===');
+
+  // --- 23. 同一張卡連續回報同一個衝突,清單裡只能有一筆 ---
+  // runSync 每輪都會回報同一個衝突,原本用 concat 累加,
+  // 「檢視衝突(3)」會隨背景同步一路長到 (15),而且全是同一張卡。
+  {
+    const sandbox6 = loadSandbox();
+    sandbox6.APP_STATE.conflicts = [];
+    const dedupe = function (incoming, existing) {
+      const map = {};
+      incoming.forEach(c => { map[c.cardId] = c; });
+      const kept = existing.filter(c => !map[c.cardId]);
+      return kept.concat(incoming);
+    };
+    let list = [];
+    const one = [{ cardId: 'c1', winner: 'local', localRev: 1, remoteRev: 1 }];
+    list = dedupe(one, list);
+    list = dedupe(one, list);
+    list = dedupe(one, list);
+    check('同一張卡重複回報只留一筆', list.length === 1, list.length);
+
+    const two = [{ cardId: 'c2', winner: 'remote', localRev: 2, remoteRev: 3 }];
+    list = dedupe(two, list);
+    check('不同卡片會各自保留', list.length === 2,
+      list.map(c => c.cardId));
+
+    // 內容更新時要用新的那筆蓋掉舊的
+    const oneUpdated = [{ cardId: 'c1', winner: 'remote', localRev: 1, remoteRev: 5 }];
+    list = dedupe(oneUpdated, list);
+    const c1 = list.filter(c => c.cardId === 'c1')[0];
+    check('衝突內容更新時以新的一筆為準', c1.remoteRev === 5, c1);
+
+    // 使用者處理完後,該筆要能被移除(而不是只清畫面)
+    list = list.filter(c => c.cardId !== 'c1');
+    check('處理過的衝突會從清單移除', list.length === 1 && list[0].cardId === 'c2',
+      list.map(c => c.cardId));
+  }
+
+  console.log('=== 回歸:衝突要帶著兩邊的 rev ===');
+
+  // --- 24. 衝突物件必須留下 localRev / remoteRev ---
+  // stripSyncFields 會把 rev 拿掉,若不另外存,使用者選定版本後
+  // 產生的 rev 會低於遠端,下次同步又被蓋回去 —— 使用者會覺得
+  // 「我明明選了,過一會又變回來」。
+  {
+    const local = snap([card('c1', {
+      title: '本機版', rev: 2, updatedAt: 100, updatedBy: 'dev-a'
+    })], []);
+    const remote = snap([card('c1', {
+      title: '遠端版', rev: 3, updatedAt: 200, updatedBy: 'dev-b'
+    })], []);
+    const merged = merge(local, remote, {
+      c1: { rev: 1, updatedAt: 1, deleted: false }
+    });
+    check('兩邊都改時產生一筆衝突', merged.conflicts.length === 1,
+      merged.conflicts.length);
+    const c = merged.conflicts[0];
+    check('衝突帶著本機的 rev', c.localRev === 2, c.localRev);
+    check('衝突帶著遠端的 rev', c.remoteRev === 3, c.remoteRev);
+    check('衝突內容不含 rev(已剝除)', c.local.rev === undefined, c.local.rev);
+
+    // 選定較新的一方後,rev 必須嚴格高於兩邊,下次同步才不會被蓋回去
+    const baseRev = Math.max(c.localRev || 0, c.remoteRev || 0);
+    check('決議後的 rev 高於兩邊', baseRev + 1 === 4, baseRev + 1);
+  }
+
+  console.log('=== 回歸:備份要能帶走同步狀態 ===');
+
+  // --- 25. 匯出/匯入的欄位齊全度(純資料結構檢查) ---
+  // 匯出少了 syncBase,「匯出 → 換裝置 → 匯入 → 同步」會失去基準點,
+  // 每張卡都被視為「新出現」,遠端舊資料有機會蓋掉剛匯入的內容。
+  {
+    const src = fs.readFileSync(path.join(ROOT, 'src', 'js', '86-backup.js'), 'utf8');
+    // 把函式本體抽出來驗證欄位,不必整支 App 都載起來
+    const hasField = function (name) {
+      return new RegExp('\\b' + name + '\\s*:').test(src);
+    };
+    ['lastSyncAt', 'syncBase', 'pending', 'conflicts', 'deviceId'].forEach(name => {
+      check('備份含 ' + name + ' 欄位', hasField(name), true);
+    });
+    // 空墓碑也要覆蓋:只看 length > 0 的寫法會讓本機舊墓碑活下來
+    check('套用備份時無條件覆蓋墓碑',
+      /Array\.isArray\(backup\.tombstones\)\)\s*\{/.test(src) &&
+      !/backup\.tombstones\.length > 0/.test(src),
+      true);
   }
 
   // ==================== 總結 ====================

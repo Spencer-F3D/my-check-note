@@ -137,8 +137,14 @@ const gistTransport = {
         return JSON.parse(file.content);
       }
       if (file.raw_url) {
+        // cache: 'no-store' 是必要的。raw_url 指向 gist.githubusercontent.com,
+        // 那是跨來源請求,Service Worker 攔不到,但瀏覽器的 HTTP 快取攔得到。
+        // GitHub 對 raw 內容會回可快取的標頭,少了這個選項就會讀到
+        // 「上一次同步」的舊內容,而且完全沒有任何錯誤訊息 ——
+        // 使用者只會覺得「怎麼同步都不會動」。
         return fetch(file.raw_url, {
-          headers: { Authorization: 'Bearer ' + config.gistToken }
+          headers: { Authorization: 'Bearer ' + config.gistToken },
+          cache: 'no-store'
         }).then(r => r.text()).then(text => JSON.parse(text));
       }
       return null;

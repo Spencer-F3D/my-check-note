@@ -116,7 +116,7 @@ function duplicateCard(cardId) {
       registered: source.registered === true,
       // 子任務要深拷貝並換新 id,否則勾選副本會連動到原卡片
       subtasks: (source.subtasks || []).map(sub => ({
-        id: 'sub-' + Math.random().toString(36).substr(2, 9),
+        id: 'sub-' + randomToken(9),
         title: sub.title,
         done: sub.done === true
       })),

@@ -379,13 +379,18 @@ function resolveConflict(cardId, keep) {
 
   const chosen = keep === 'local' ? conflict.local : conflict.remote;
 
+  // 選定版本的 rev 必須高過「兩邊原本的 rev」,不能只用 1。
+  // conflict.local / conflict.remote 是 stripSyncFields 過的(rev 已被移除),
+  // 若在這裡從 0 往上加,產生的 rev=1 會低於遠端那份,下次同步立刻被蓋回去,
+  // 使用者會覺得「我明明選了,過一會又變回來」。
+  const baseRev = Math.max(conflict.localRev || 0, conflict.remoteRev || 0);
+
   commitChange(() => {
     APP_STATE.cards = APP_STATE.cards.filter(c => c.id !== cardId);
     if (chosen) {
-      // 保留使用者的選擇,rev 往上加才不會在下次同步又被覆蓋
       const restored = JSON.parse(JSON.stringify(chosen));
       restored.id = cardId;
-      restored.rev = (restored.rev || 0) + 1;
+      restored.rev = baseRev + 1;
       restored.updatedAt = Date.now();
       restored.updatedBy = ensureDeviceId();
       APP_STATE.cards.push(restored);

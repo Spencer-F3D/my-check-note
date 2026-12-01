@@ -83,10 +83,10 @@ else
 fi
 
 run_stage "1/4 靜態門禁 (gates.sh, 18 個 Gate)" bash dsh-orchestration/gates.sh
-run_stage "1b/4 同步合併單元測試 (sync-test.js, 48 項)" "$NODE" dsh-orchestration/tests/sync-test.js
+run_stage "1b/4 同步合併單元測試 (sync-test.js, 67 項)" "$NODE" dsh-orchestration/tests/sync-test.js
 
 if [ "$BROWSER_OK" -eq 1 ]; then
-  run_stage "2/4 行為測試 (behaviour-test.js, 117 項)" "$NODE" dsh-orchestration/tests/behaviour-test.js
+  run_stage "2/4 行為測試 (behaviour-test.js, 119 項)" "$NODE" dsh-orchestration/tests/behaviour-test.js
   run_stage "3/4 無障礙與效能 (a11y-perf-test.js, 9 項)" "$NODE" dsh-orchestration/tests/a11y-perf-test.js
   # 響應式稽核會用真實的 Chromium 逐一量 12 種尺寸,需要圖形化瀏覽器,
   # 它檢查的是「實際算出來的版面」而不是原始碼字串,只能真跑。

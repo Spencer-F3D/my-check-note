@@ -232,10 +232,19 @@ function runSync(options) {
     }
 
     syncInFlight = true;
+    // 立刻把狀態列切到「同步中」。少了這一行,整個同步過程中畫面都還停在
+    // 上一次的狀態,使用者無從得知現在正在連線。
+    updateSyncUI({});
     const now = opts.now || Date.now();
     const localSnapshot = buildLocalSnapshot();
 
-    transport.read()
+    // 用 Promise.resolve().then(...) 包一層,而不是直接呼叫 transport.read()。
+    // 傳輸層若「同步地」拋出例外(例如設定解析失敗),直接呼叫會讓例外
+    // 從 Promise 建構子的執行函式竄出:syncInFlight 卡在 true,
+    // 之後每次同步都只會回報 in-flight,等於整個同步功能死掉。
+    // 包一層之後,同步例外一律變成 rejected promise,走得到下面的 .catch。
+    Promise.resolve()
+      .then(() => transport.read())
       .then(remoteSnapshot => {
         // 遠端不存在(第一次同步)→ 直接把本機推上去,不必合併
         if (!remoteSnapshot) {
@@ -254,9 +263,17 @@ function runSync(options) {
 
         const changed = applyMergedResult(merged);
 
-        // 衝突不自動解決:留下來讓使用者看,但畫面先套用勝方
+        // 衝突不自動解決:留下來讓使用者看,但畫面先套用勝方。
+        // 必須以 cardId 去重 —— 每輪同步都會把同一個衝突再回報一次,
+        // 直接 concat 會讓「檢視衝突(3)」隨著背景同步一路長到 (15),
+        // 而且清單裡全是同一張卡片。
         if (merged.conflicts.length > 0) {
-          APP_STATE.conflicts = (APP_STATE.conflicts || []).concat(merged.conflicts);
+          const existing = APP_STATE.conflicts || [];
+          const incoming = {};
+          merged.conflicts.forEach(c => { incoming[c.cardId] = c; });
+          // 新的覆蓋舊的:衝突內容可能因為後續編輯而改變,舊的那筆已過時
+          const kept = existing.filter(c => !incoming[c.cardId]);
+          APP_STATE.conflicts = kept.concat(merged.conflicts);
         }
 
         // 合併結果已同時包含兩邊,待同步清單可以清空
@@ -278,8 +295,11 @@ function runSync(options) {
         pruneTombstones(now);
         saveState();
         if (result && result.changed) render();
-        updateSyncUI(result || {});
+        // 一定要先把 in-flight 旗標放下再更新畫面。
+        // 反過來寫的話,updateSyncUI 讀到的仍是 true,狀態列會停在
+        // 「同步中」,直到下一次有人碰它才變成「已同步」。
         syncInFlight = false;
+        updateSyncUI(result || {});
         resolve(Object.assign({ status: 'ok' }, result || {}));
       })
       .catch(err => {
@@ -296,8 +316,8 @@ function runSync(options) {
           nextRetryAt: isRetryable ? now + delay : null
         };
         saveState();
-        updateSyncUI({ error: APP_STATE.syncError, attempts: attempts });
         syncInFlight = false;
+        updateSyncUI({ error: APP_STATE.syncError, attempts: attempts });
 
         resolve({
           status: 'error',

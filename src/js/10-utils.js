@@ -7,8 +7,33 @@
 
 
 // ==================== 工具函數 ====================
+// 產生隨機字串。優先用 crypto.getRandomValues(瀏覽器與 Node 都有),
+// 沒有才退回 Math.random。Math.random 在多分頁同時建立卡片時,
+// 若時間戳相同(毫秒解析度),碰撞機率並不為零,而卡片 id 一旦重複,
+// 同步合併會把兩張不同的卡片當成同一張處理,後果是資料遺失。
+function randomToken(length) {
+  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  let out = '';
+  const cryptoObj = (typeof crypto !== 'undefined') ? crypto : null;
+  if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
+    const buf = new Uint8Array(length);
+    cryptoObj.getRandomValues(buf);
+    for (let i = 0; i < length; i++) out += chars[buf[i] % chars.length];
+    return out;
+  }
+  for (let i = 0; i < length; i++) {
+    out += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return out;
+}
+
+// 同一毫秒內連續呼叫時遞增,避免「時間戳相同 + 隨機」的殘餘碰撞。
+let idSequence = 0;
+
 function generateId() {
-  return `card-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+  idSequence = (idSequence + 1) % 1000;
+  const seq = String(idSequence).padStart(3, '0');
+  return 'card-' + Date.now() + '-' + seq + randomToken(8);
 }
 
 
@@ -104,7 +129,7 @@ function normalizeSubtasks(raw) {
     out.push({
       id: (typeof item.id === 'string' && item.id)
         ? item.id
-        : 'sub-' + index + '-' + Math.random().toString(36).substr(2, 6),
+        : 'sub-' + index + '-' + randomToken(6),
       title: title,
       done: item.done === true
     });

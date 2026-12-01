@@ -22,9 +22,14 @@ function resetHistory() {
 
 // 套用一次變更 → 存檔 → 重繪 → 記錄歷史
 function commitChange(mutator) {
-  // 變更追蹤需要「改動前」的樣子才能算出哪些卡被動過,
-  // 因此在 mutator 之前先留一份淺拷貝的參考陣列。
-  const beforeCards = APP_STATE.cards.slice();
+  // 變更追蹤需要「改動前」的樣子才能算出哪些卡被動過,因此在 mutator 之前留一份。
+  //
+  // 這裡一定要深拷貝,不能只 slice():mutator 幾乎都是就地修改卡片物件
+  // (target.title = ...),而 slice() 只複製陣列、元素仍是同一批物件參照。
+  // 用淺拷貝的話,「改動前」會跟著一起被改掉,trackChange 比對不出差異,
+  // 結果是 rev 不增加、pending 不會有這個 id —— 編輯永遠不會同步出去。
+  // 新增與刪除因為陣列長度變了才會被偵測到,所以症狀是「新增會同步、編輯不會」。
+  const beforeCards = JSON.parse(JSON.stringify(APP_STATE.cards));
 
   mutator();
 
@@ -49,7 +54,9 @@ function undo() {
     return false;
   }
 
-  const beforeCards = APP_STATE.cards.slice();
+  // 同樣要深拷貝:下面會整批換掉 APP_STATE.cards,
+  // 若只留參照陣列,復原前的樣子會在換掉的瞬間就沒了。
+  const beforeCards = JSON.parse(JSON.stringify(APP_STATE.cards));
 
   APP_STATE.currentHistoryIndex--;
   APP_STATE.cards = JSON.parse(

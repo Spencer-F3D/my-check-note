@@ -155,6 +155,11 @@ function mergeSnapshots(localSnapshot, remoteSnapshot, baseTable) {
         cardId: id,
         local: localEntry.deleted ? null : stripSyncFields(localEntry),
         remote: remoteEntry.deleted ? null : stripSyncFields(remoteEntry),
+        // 兩邊的 rev 要留下來。stripSyncFields 會把 rev 拿掉(卡片本體不需要),
+        // 但使用者選定版本後必須把 rev 推到「比兩邊都高」,
+        // 否則下次同步會被遠端那份較高 rev 的舊資料蓋回去。
+        localRev: localEntry.rev || 0,
+        remoteRev: remoteEntry.rev || 0,
         winner: localWins ? 'local' : 'remote',
         detectedAt: Date.now()
       });
