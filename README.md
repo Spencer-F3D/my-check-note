@@ -1,4 +1,4 @@
-# 學生任務看板 V1.1.3
+# 學生任務看板 V1.2.0
 
 一個給學生用的單頁任務看板。把測驗溫習、比賽、報告、功課放進同一個看板，
 回答三個每天都會遇到的問題：**現在該先做哪一個**、**這週還有多滿**、**哪件事快到期了**。
@@ -18,10 +18,11 @@
 
 ## 快速開始
 
-兩種用法都行：
+三種用法都行：
 
 1. **線上下載即用** —— 開啟上面的網址。
 2. **本機使用** —— 直接用瀏覽器打開 `index.html`。不需要伺服器、不需要安裝、不需要建置。
+3. **Android APK** —— 側載 `dist/my-check-note-1.2.0.apk`（見下方「Android 安裝」）。
 
 ```
 雙擊 index.html
@@ -34,7 +35,44 @@ bash dsh-orchestration/verify.sh
 ```
 
 需要 `node`（測試用 Node 24 內建 WebSocket 直連 Chrome DevTools Protocol，不需要 puppeteer）
-與本機的 Chromium。
+與本機的 Chromium。Chromium 路徑可用環境變數 `PUPPETEER_EXECUTABLE_PATH` 指定，
+未指定時會依序找 `ms-playwright/chromium-*`、系統 Chrome、系統 Edge。
+
+> **三支需要瀏覽器的測試在部分環境會失敗。** 若 Node 的 `spawn()` 被沙箱阻擋
+> （會看到 `Error: spawn EPERM`），`behaviour-test.js`、`a11y-perf-test.js`、
+> `rwd-audit.js` 都無法啟動 Chromium，`verify.sh` 會回報 `FATAL: chrome did not expose a page`。
+> 這是環境限制，不是程式缺陷；`gates.sh` 與 `sync-test.js` 不需要瀏覽器，仍可完整執行。
+
+---
+
+## Android 安裝
+
+APK 是**直接呼叫 Android build-tools** 產生的（不需要 gradle、不需要 Android Studio）：
+
+```bash
+bash android/build-apk.sh
+```
+
+產物在 `dist/my-check-note-1.2.0.apk`。建置需要 JDK 8+ 與 Android SDK build-tools
+（本機為 JDK 21 + build-tools 35.0.0）。
+
+**側載方式一：檔案管理員**
+
+1. 把 APK 傳到手機。
+2. 點開它，系統會提示「不明來源」——到設定裡允許該檔案管理員安裝應用程式。
+3. 安裝完成後從桌面啟動「學生任務看板」。
+
+**側載方式二：adb**
+
+```bash
+adb install -r dist/my-check-note-1.2.0.apk
+```
+
+`-r` 表示覆蓋安裝、保留既有資料。要從乾淨狀態測試時先 `adb uninstall io.github.spencerf3d.mychecknote`。
+
+APK 的 assets 內含 `index.html`、全部 CSS/JS、`sw.js`、`manifest.webmanifest` 與 PWA 圖示，
+**安裝後完全離線可用**；資料存在 App 私有目錄（`localStorage`），其他 App 讀不到。
+`minSdk 24`（Android 7.0）、`targetSdk 35`。
 
 ---
 
@@ -78,11 +116,15 @@ bash dsh-orchestration/verify.sh
 
 ## 版本
 
-目前版本：**V1.1.3**（git tag `v1.1.3`）
+目前版本：**V1.2.0**（git tag `v1.2.0`）
 
-版本號只有一個來源：`src/js/00-config.js` 的 `const APP_VERSION = '1.1.3'`。
-頁尾顯示、本文件與 git tag 必須一致，由 `gates.sh` 的 Gate 18 交叉比對。
+版本號只有一個來源：`src/js/00-config.js` 的 `const APP_VERSION = '1.2.0'`。
+頁尾顯示、`README.md`、`PLAN.md` 與 git tag 必須一致，由 `gates.sh` 的 Gate 18.5 交叉比對。
 改版時只需要改這一行，再同步文件與 tag。
+
+唯一無法自動同步的是 `sw.js` 的 `APP_VERSION_FOR_CACHE`——Service Worker 跑在獨立的
+全域環境，讀不到 `00-config.js`，只能手寫一份。它由 Gate 18.9 單獨比對，漏改即失敗
+（漏改的後果是使用者一直拿到舊快取）。
 
 ---
 

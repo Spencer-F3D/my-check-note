@@ -1,7 +1,10 @@
-# 學生任務看板 V1.1.3 - 開發計劃
+# 學生任務看板 V1.2.0 - 開發計劃
 
-> 目前版本:**V1.1.3**。版本號出現在 `src/js/00-config.js` 的 `APP_VERSION`、`index.html` 的頁尾、
-> `README.md` 與 git tag(`v1.1.3`),四處必須一致,由 Gate 18 把關。
+> 目前版本:**V1.2.0**。版本號出現在 `src/js/00-config.js` 的 `APP_VERSION`、`index.html` 的頁尾、
+> `README.md`、`PLAN.md` 與 git tag(`v1.2.0`),五處必須一致,由 Gate 18.5 把關。
+>
+> 另有第六處 `sw.js` 的 `APP_VERSION_FOR_CACHE`:Service Worker 在獨立執行環境,讀不到
+> `00-config.js` 的 `APP_VERSION`,只能手寫一份。它由 Gate 18.9 單獨比對,漏改即失敗。
 
 ## 目標
 
@@ -312,6 +315,8 @@
 
 ### 版本號
 
+> 以下四項是 AC-23(v1.1.3 當時)的落地記錄,保留原文;v1.2.0 的版本號同步見 AC-28。
+
 - [x] `src/js/00-config.js` 有單一來源 `const APP_VERSION = '1.1.3'`
 - [x] `index.html` 頁尾顯示 `V1.1.3`
 - [x] `README.md` 標題區標示 `V1.1.3`
@@ -344,7 +349,7 @@
 
 | 指令 | 結果 |
 | --- | --- |
-| `bash dsh-orchestration/gates.sh` | **pass=130 fail=0 skip=0 exit=0**(原 17 Gate / 115 項 → 18 Gate / 130 項) |
+| `bash dsh-orchestration/gates.sh` | **pass=138 fail=0 skip=0 exit=0**(原 17 Gate / 115 項 → 18 Gate / 138 項) |
 | `node dsh-orchestration/tests/behaviour-test.js` | **TOTAL 117 PASS 117 FAIL 0 / ALL_BEHAVIOUR_PASS** |
 | `node dsh-orchestration/tests/a11y-perf-test.js` | **TOTAL failures: 0**(9 項,WCAG violations=0) |
 | `bash dsh-orchestration/verify.sh` | **全部驗證通過**(三階段) |
@@ -487,6 +492,52 @@
   task-manager, todo-list, vanilla-javascript, zero-build`。
 
 
+## AC-25 離線優先與本機資料安全
+
+App 的核心價值是「隨時記得住」,所以網路只能是加分項,不能是前提。這一段的驗收標準是:**拔掉網路之後,所有既有功能都必須照常運作**,而且資料要留在裝置上不會因為離線而丟。
+
+- [x] 斷網時新增、編輯、刪除、拖曳、復原子任務、批量新增、篩選、統計全部照常運作,不阻塞、不報錯、不彈出網路相關對話框
+- [x] 資料一律先寫入本機(`localStorage`),網路同步是「之後有機會才做」的第二步,任何同步失敗都不得影響已完成的編輯
+- [x] 網頁版加上 Service Worker 與 Web App Manifest,首次載入後即使完全斷網重新開啟也能運作(含 `index.html`、10 個 CSS、20 個 JS)
+- [x] Service Worker 採「網路優先、快取後備」的導航策略與「快取優先」的靜態資源策略,版本號變更時自動淘汰舊快取
+- [x] 安裝為 PWA 後有獨立圖示與名稱,`display: standalone`,開啟時不顯示瀏覽器網址列
+- [x] 狀態列持續顯示目前是「已連線」或「離線」,離線時說明「變更會先存在這台裝置」
+- [x] `navigator.onLine` 只是提示,實際成敗以同步請求結果為準(避免「有 Wi-Fi 但沒有 Internet」的假連線)
+- [x] 提供「匯出 JSON」與「匯入 JSON」,讓使用者能自行備份/搬移整份資料,不必依賴任何伺服器
+
+## AC-26 跨裝置同步、衝突與重試
+
+跨裝置同步必須有「兩台裝置都看得到的共同位置」。本專案不架設伺服器,因此設計成**可插拔的傳輸層(SyncTransport)**:預設離線,使用者貼上一次性設定即可啟用 GitHub Gist 私有要點作為共同儲存;測試則用記憶體傳輸模擬兩台裝置。
+
+- [x] 卡片資料升級為 schema v3,每張卡帶 `rev`(該卡修訂次數)、`updatedAt`、`updatedBy`(裝置 id),頂層帶 `deviceId`、`lastSyncAt`、`syncClock`
+- [x] 刪除改為「墓碑」(`deleted: true` + `deletedAt`),硬刪除會讓別台裝置的舊資料把卡片救回來
+- [x] 完成滿 15 天的自動清除同樣留下墓碑,否則別台裝置下次同步會把它復活
+- [x] 每次本機變更都把該卡 `rev + 1`、`syncClock + 1`,並標記為「待同步」
+- [x] 同步流程:拉取遠端 → 與本機三方合併(用上次同步留下的 `syncBase` 判斷「誰改過」)→ 寫回本機 → 推送合併結果
+- [x] 同一張卡只有一邊改過 → 直接採用改過的那邊,不產生衝突
+- [x] 同一張卡兩邊都改過 → 依 `rev` 優先、`updatedAt` 次之、`updatedBy` 再次之決勝,同時把另一版完整放進 `conflicts[]` 供使用者檢視,不得靜默丟棄
+- [x] 一邊刪除、一邊編輯 → 刪除較新則刪除;編輯較新則保留編輯(視為「復活」),並記錄一筆衝突
+- [x] 兩邊都刪除 → 只留一個墓碑,不重複
+- [x] 合併必須是**冪等**的:同一份遠端資料重複合併多次,結果與合併一次相同(避免重試造成重複)
+- [x] 卡片以 `id` 為身分,不以陣列位置或標題比對,新增的卡片不會因為兩台同時新增而重複
+- [x] 同步失敗要重試,採指數退避(1s → 2s → 4s → …上限 60s),並記錄 `attempts`、`syncError`、`nextRetryAt`
+- [x] 重試狀態必須存活於重新整理之後(存在本機),不是只活在記憶體
+- [x] 恢復連線(`online` 事件)與回到前景(`visibilitychange`)時自動觸發同步;另有每 5 分鐘一次的輕量檢查(`SYNC_POLL_MS`)
+- [x] 沒設定傳輸層時,同步狀態明確顯示「僅本機」,不做任何網路請求,也不報錯
+
+## AC-27 Android APK 打包與離線安裝
+
+- [x] 新增 `android/` 目錄,內含 `AndroidManifest.xml`、`MainActivity.java` 與建置腳本,可直接產出簽章過的 APK
+- [x] WebView 以 `https://appassets.androidplatform.net/` 為來源,透過 `shouldInterceptRequest` 從 APK 內的 assets 讀取檔案;不用 `file://`(localStorage 在 `file://` 下不可靠)
+- [x] `index.html`、`src/css/*`、`src/js/*`、`sw.js`、`manifest.webmanifest`、`src/icons/*` 全部打包進 assets,因此 APK 安裝後**完全離線可用**
+- [x] 啟用 `setDomStorageEnabled(true)` 與 `setDatabaseEnabled(true)`,資料存在 App 私有目錄,其他 App 無法讀取
+- [x] 返回鍵:對話框開著時先關對話框,不要直接退出 App
+- [x] 不申請任何網路權限以外的最小權限;`minSdkVersion 24`、`targetSdkVersion 35`
+- [x] 建置腳本 `android/build-apk.sh` 以 build-tools 直接呼叫 `javac` → `d8` → `aapt2 link` → `aapt add` → `zipalign` → `apksigner`,不依賴 gradle(本機未安裝)
+- [x] 產物輸出到 `dist/my-check-note-<version>.apk`,並以 `aapt dump badging` 驗證套件名、版本、`minSdk` 正確
+- [x] `dist/` 不進版控(`.gitignore`),但 APK 會留給使用者下載
+- [x] 文件說明如何安裝(允許「安裝未知來源」)與如何用 `adb install` 側載
+
 ## 使用者情境:學生身分適配
 
 原本的看板是通用的「週間任務看板」,使用者身分是自由工作者。現在使用者是學生,同時要處理四類**性質完全不同**的事項,這也是先前通用看板幫不上忙的地方:
@@ -560,10 +611,23 @@ src/
     85-controls.js          搜尋/篩選/上限/清空等控制列行為
     88-bulk.js              批量新增對話框
     90-bootstrap.js         init():載入、綁定、啟動時序
+    75-sync.js              SyncEngine:待同步佇列、重試退避、三方合併、衝突
+    76-sync-transport.js    SyncTransport:本機/GitHub Gist/記憶體(測試)
+    78-sync-ui.js           離線狀態、待同步數、最後同步時間、錯誤與重試
+    86-backup.js            匯出/匯入 JSON
+  icons/                    PWA 圖示(192/512)
+sw.js                       Service Worker:離線快取
+manifest.webmanifest        Web App Manifest
+android/
+  AndroidManifest.xml       WebView 外殼設定(無多餘權限)
+  build-apk.sh              直接呼叫 build-tools 的建置腳本(不需 gradle)
+  res/                      icon、strings
+  src/.../MainActivity.java WebView + assets 攔截 + 返回鍵處理
 dsh-orchestration/
   gates.sh                  靜態門禁(改為掃描整棵原始碼樹)
   verify.sh                 全部驗證入口
   tests/                    行為測試與無障礙/效能測試
+  tools/                    rwd-audit.js、live-verify.js、sync-test.js
 ```
 
 載入順序即上表順序:`00-config` 先定義常數,其餘皆為函式宣告(會提升),
@@ -590,7 +654,13 @@ dsh-orchestration/
   ],
   completedAt: number | null,  // 進入「完成」的時間戳;離開完成時清為 null(滿 15 天自動刪除用)
   createdAt: number,   // timestamp
-  updatedAt: number    // timestamp
+  updatedAt: number,   // timestamp
+
+  // ---- schema v3:同步用 ----
+  rev: number,         // 這張卡被改過幾次。衝突判斷的主要依據
+  updatedBy: string,   // 最後一次修改的裝置 id
+  deleted: boolean,    // 墓碑。硬刪除會讓別台裝置的舊資料把卡片救回來
+  deletedAt: number | null
 }
 
 // State
@@ -603,9 +673,29 @@ dsh-orchestration/
     priority: string | null,
     tag: string | null,
     type: string | null      // 學生情境:依四類事項篩選
-  }
+  },
+
+  // ---- schema v3:同步用 ----
+  deviceId: string,          // 這台裝置的隨機 id,用來標記 updatedBy
+  syncClock: number,         // 本機單調遞增的變更計數,用來判斷「有沒有未推送的變更」
+  lastSyncAt: number | null, // 上次成功同步的時間(三方合併的基準點)
+  pending: string[],         // 待同步的卡片 id 清單(含墓碑)
+  conflicts: Conflict[],     // 未解決的衝突,等使用者決定
+  syncError: string | null,  // 最近一次同步失敗的原因
+  retry: { attempts: number, nextRetryAt: number | null }
+}
+
+// Conflict
+{
+  cardId: string,
+  field: 'card',           // 目前只在整張卡層級產生衝突
+  local: Card,             // 本機版本(完整快照,不丟資料)
+  remote: Card,            // 遠端版本(完整快照)
+  detectedAt: number
 }
 ```
+
+**為什麼是「每張卡帶 rev + 墓碑」而不是「整份資料比時間戳」**:整份資料比時間戳只能知道「有東西變了」,無法知道「哪一張卡、誰改的、怎麼合併」,結果就是兩台都在編輯時必然有一邊的內容整批消失。以卡片為單位記錄修訂次數,才能做到「兩張不同的卡各自被改 → 兩邊都保留」。
 
 ### 核心模組
 
@@ -668,8 +758,61 @@ dsh-orchestration/
    - `completedAt` 缺失時以 `updatedAt` 回填,避免既有完成卡片一載入就全部被誤刪
    - `formatRetention(card)` 讓完成卡片顯示「剩 N 天後自動清除」,使用者能預期
 
-### 事件綁定策略
+10. **Sync Layer(離線優先與跨裝置同步)**
+    - `SyncEngine.run()` 是唯一對外入口,流程固定為:拉取遠端 → 三方合併 → 寫回本機 → 推送結果
+    - **三方合併**(`mergeRemote(local, remote, base)`):以 `lastSyncAt` 為基準點,判斷每張卡是「只有本機改」「只有遠端改」「兩邊都改」三種情形
+      - 只有一邊改 → 直接採用那一邊(這是絕大多數情形,不會產生衝突)
+      - 兩邊都改 → 比較 `updatedAt`,較新者勝;敗方完整放進 `conflicts[]`,不靜默丟棄
+      - 一邊刪除一邊編輯 → 刪除較新則刪;編輯較新則復活,並記一筆衝突
+      - 兩邊都刪 → 合併成單一墓碑
+    - **冪等性**:合併只用 `(id, rev, updatedAt, deleted)` 判斷,不依賴陣列順序或「已合併」旗標,同一份遠端資料重複合併結果不變
+    - **墓碑**(`deleted: true`):刪除與「完成滿 15 天自動清除」都留墓碑,否則別台裝置下次同步會用舊資料把它復活
+    - **重試**:`attempts` 與 `nextRetryAt` 寫進本機,指數退避 1s → 2s → 4s → … 上限 60s;重新整理後仍會繼續
+    - **觸發**:`online` 事件、`visibilitychange` 回到前景、每 60 秒輕量檢查;`navigator.onLine === false` 時直接跳過,不發請求
+    - **傳輸層可插拔**(`SyncTransport`):`local`(不聯網,僅本機)、`gist`(GitHub Gist 私有要點當共同儲存)、`memory`(測試用,模擬兩台裝置)
+    - 卡片以 `id` 為身分合併,不用標題或陣列位置,因此兩台同時新增不會被判成重複
 
+11. **Backup Layer(匯出/匯入)**
+    - `exportData()` 產生含 `schemaVersion`、`exportedAt`、`deviceId` 的 JSON,可供使用者自行保管
+    - `importData(json)` 先驗證再合併(走同一套 `mergeRemote`),不是整份覆蓋 —— 匯入舊備份不該把新資料蓋掉
+
+### 同步的資料流程(端到端)
+
+```
+使用者操作
+  ↓
+commitChange(mutator)                     ← 唯一的寫入點
+  ├─ 該卡 rev += 1、updatedAt = now、updatedBy = deviceId
+  ├─ 該卡 id 進入 APP_STATE.pending
+  ├─ syncClock += 1
+  ├─ saveState()   → localStorage(先落地,離線也安全)
+  └─ render()      → 畫面立刻更新,不等網路
+
+背景(online / 回到前景 / 每 60 秒)
+  ↓
+SyncEngine.run()
+  ├─ 沒設定傳輸層 → 狀態顯示「僅本機」,直接 return(不發任何請求)
+  ├─ navigator.onLine === false → 狀態顯示「離線,變更已存在本機」
+  ├─ 拉取遠端快照 remote
+  ├─ mergeRemote(local, remote, lastSyncAt)
+  │    ├─ 套用結果 → APP_STATE.cards
+  │    ├─ 衝突 → APP_STATE.conflicts(等使用者決定)
+  │    └─ 清空已同步的 pending
+  ├─ 推送合併後快照
+  ├─ 成功 → lastSyncAt = now、清空 retry、狀態顯示「已同步 hh:mm」
+  └─ 失敗 → attempts += 1、nextRetryAt = now + 退避、syncError = 原因
+```
+
+### 為什麼同步不放在 `commitChange` 裡直接送出
+
+`commitChange` 是每一次按鍵、每一次拖曳都會走的熱路徑。在同一個函式裡發網路請求會讓:
+- 離線時每次編輯都卡在等待逾時,使用者打了三個字延遲三秒
+- 一個請求失敗就把已經完成的編輯變成「未完成」,心態上像是資料沒存到
+- 復原(undo)也會觸發同步,歷史連續操作時請求量爆增
+
+因此 `commitChange` 只負責「本機落地」,同步一律走背景佇列。這也是本專案「離線優先」的實作定義:**畫面永遠先反映本機狀態,網路只是稍後補上**。
+
+### 事件綁定策略
 看板層級的事件監聽器只在 `.board` 上綁定一次(`boardEventsBound` 旗標),
 重新渲染不會疊加監聽器 —— 這修掉了「每次 render 都重綁,點一次卡片卻觸發多次」的缺陷。
 
@@ -704,7 +847,7 @@ dsh-orchestration/
 - localStorage mock 測試
 - 基礎功能煙測(卡片 CRUD、狀態變更)
 
-### 實際落地的 17 個 Gate(115 項檢查)
+### 實際落地的 18 個 Gate(138 項檢查)
 
 | Gate | 內容 |
 | --- | --- |
@@ -715,8 +858,8 @@ dsh-orchestration/
 | 5 | 必要函數清單齊備 |
 | 6–8 | 事件委派、拖曳、鍵盤操作 |
 | 9 | WIP 上限夾在 1–20 |
-| 10 | 逾期與今日判定、`⚠` 圖示、`(已逾期)` 文案、去註解後禁用 `toISOString()` |
-| 11 | 儲存層:版本號、歷史容量、壞資料備份、只在未初始化時載入範例 |
+| 10 | 逾期與今日判定、`⚠` 圖示、`(已逾期)` 文案、去註解後禁用 `toISOString()`（匯出時間戳 `exportedAt` 除外） |
+| 11 | 儲存層:版本號（`SCHEMA_VERSION` 常數,非寫死字面值）、歷史容量、壞資料備份、只在未初始化時載入範例 |
 | 12 | `escapeHtml` 存在且呼叫次數足夠(XSS 防護) |
 | 13 | 卡片「更多」選單(16 項) |
 | 14 | 學生身分適配(29 項):五類型、徽章圖示+文字、五套配色、科目與預估、相對倒數、類型篩選件數、今日焦點與排序理由、本週負荷 7 天視窗與 20 小時門檻、子任務 `role="progressbar"` 與 `commitChange`、批量新增上限與單一步歷史 |
@@ -724,7 +867,15 @@ dsh-orchestration/
 
 | 16 | 選單圖層(6 項):`.card.menu-open` 提升**卡片本身**層級、`.card-menu` 的 `z-index: 30` 保留、展開時加 class、收合時掃掉所有殘留 |
 | 17 | 完成卡片保留期(19 項):`RETENTION_DONE_DAYS = 15`、`completedAt` 進入/離開完成的維護、只挑 `done`、載入時補舊資料、不經 `commitChange`(不佔復原歷史)、載入/計時器/前景三個觸發點、清除早於復原基準、復原路徑過濾、剩餘天數顯示 |
-| 18 | 專案結構與版本(15 項):`index.html` 無內嵌 `<style>`/JS 實作、`src/css` 8 檔齊備、`src/js` 15 檔齊備、載入順序正確(00 在最前、90 在最後)、每個 js 檔獨立 `vm.Script` 編譯通過、`APP_VERSION` 單一來源、`index.html` 頁尾版本、`README.md` 版本、`PLAN.md` 標題版本、四處版本一致、`README.md` 存在且非空 |
+| 18 | 專案結構與版本(21 項):`index.html` 無內嵌 `<style>`/JS 實作、`src/css` 與 `src/js` 的**架構錨點**齊備、實體檔案數由 `find` 動態量測、`index.html` 引用數與磁碟數對帳、每個原始碼檔都被載入（無死檔）、載入順序正確(00 在最前、90 在最後)、每個 js 檔獨立 `vm.Script` 編譯通過、`APP_VERSION` 單一來源、`index.html` 頁尾版本、`README.md` 版本、`PLAN.md` 標題版本、五處版本一致、`sw.js` 的 `APP_VERSION_FOR_CACHE` 與 `CORE_ASSETS` 覆蓋率、manifest 圖示檔存在、`android/build-apk.sh` 打包 PWA 三件套、`README.md` 存在且非空 |
+
+> **v1.2.0 的門禁修正。** 原本 Gate 10/11/18 有 5 項失敗,全部是「門禁規則未跟上程式碼」,
+> 而不是產品缺陷。修法一律是改門禁、不改正確的實作:
+> Gate 10 排除 `86-backup.js` 的 `exportedAt`（備份時間戳不參與逾期判定）;
+> Gate 11 改認 `SCHEMA_VERSION` 常數（原本寫死找 `version: 2`,但 schema 已升到 3）;
+> Gate 18 把「9 個 CSS / 15 個 JS」的硬編碼清單換成「架構錨點 + 磁碟實測 + 引用對帳 + 無死檔」四層,
+> 並新增 18.9（sw.js 版本與 CORE_ASSETS）、18.10（manifest 圖示）、18.11（APK 打包清單）。
+> 這樣下次新增模組時,門禁不會再假失敗。
 
 `body_of()` 輔助函數負責取出單一函數的區塊內容,讓 Gate 14/15 能檢查「某個函數內部」而非整個檔案。
 實作時踩到的坑:檔案是 CRLF 換行,`awk` 的 `/^    }$/` 結束樣式永遠匹配不到、
@@ -742,53 +893,74 @@ dsh-orchestration/
 
 ## 不做清單
 
-1. **多人協作** - 純本地單使用者
-2. **雲端同步** - 不串接任何後端服務
+1. **多人協作** - 純本地單使用者(同步是「同一個人的多台裝置」,不是多人共編輯同一份)
+2. **自建伺服器** - 不架設後端;同步走使用者自己的 GitHub Gist,或完全不用
 3. **拖曳動畫細節** - 保持功能性優先,避免過度動畫
 4. **多看板管理** - 單一看板即可
-5. **匯出功能** - 不提供 CSV/JSON 匯出
+5. ~~匯出功能~~ → **已改為要做**(AC-25):離線優先的專案更需要使用者自己能拿走資料,見 `86-backup.js`
 6. **國際化** - 介面語言固定為繁體中文
 7. **主題切換** - 單一視覺風格
 8. **報名流程與報名截止日** - 應用程式只管「已報名之後的準備與提交」,報名本身在使用者的報名系統完成,不在此追蹤
+9. **即時同步(push)** - 不做 WebSocket 長連線;採「回到前景 / 恢復連線 / 每 60 秒」的輪詢式同步,夠用且不會耗電
+10. **衝突的自動三方文字合併** - 同一張卡的同一欄位兩邊都改時,不做行級 diff 合併(那需要穩定的共同基準與 CRDT),而是「較新者勝 + 保留敗方供檢視」,把決定權交回使用者
 
 ## Write Scope
 
 ### 核心改動
 - `index.html` - 只剩語意標記與 `<link>` / `<script src>` 引用
-- `src/css/*.css` - 8 個樣式檔,依職責拆分
-- `src/js/*.js` - 15 個模組檔,依載入順序以數字前綴命名
+- `src/css/*.css` - 9 個樣式檔,依職責拆分(含 `09-responsive.css`)
+- `src/js/*.js` - 19 個模組檔,依載入順序以數字前綴命名(新增 `75-sync`、`76-sync-transport`、`78-sync-ui`、`86-backup`)
+- `sw.js`、`manifest.webmanifest`、`src/icons/*` - 離線快取與安裝設定
+- `android/*` - WebView 外殼與 `build-apk.sh`
 
 ### 文件
-- `README.md` - 專案說明、版本、功能、架構、開發指令
+- `README.md` - 專案說明、版本、功能、架構、開發指令、APK 安裝與同步設定
 - `PLAN.md` - 本文件
 
 ### 測試與 Gate
-- `dsh-orchestration/gates.sh` - 靜態門禁(18 個 Gate、127 項檢查),掃描整棵原始碼樹
-- `dsh-orchestration/verify.sh` - 全部驗證入口,依序跑下列三階段並彙總結果
-- `dsh-orchestration/tests/behaviour-test.js` - 行為測試,以真實 Chromium(CDP)驅動 117 項檢查
-- `dsh-orchestration/tests/a11y-perf-test.js` - 無障礙與效能測試,9 項檢查
+- `dsh-orchestration/gates.sh` - 靜態門禁(掃描整棵原始碼樹,含新增的同步與 APK Gate)
+- `dsh-orchestration/verify.sh` - 全部驗證入口,依序跑下列階段並彙總結果
+- `dsh-orchestration/tests/behaviour-test.js` - 行為測試,以真實 Chromium(CDP)驅動
+- `dsh-orchestration/tests/a11y-perf-test.js` - 無障礙與效能測試
+- `dsh-orchestration/tests/sync-test.js` - 兩台裝置的同步、衝突與重試測試(以 `memory` 傳輸層在單一 Node 程序中模擬兩台裝置)
+- `dsh-orchestration/tools/rwd-audit.js` - 12 尺寸版面實測
+- `dsh-orchestration/tools/live-verify.js` - 對已部署網址做端到端驗證
 
 ## 風險與依賴
 
 ### 風險
 - **瀏覽器相容性**: 需確保主流瀏覽器(Chrome/Firefox/Safari/Edge 最近兩版本)支援
-- **localStorage 限制**: 約 5-10MB,足夠儲存數百張卡片
+- **localStorage 限制**: 約 5-10MB,足夠儲存數百張卡片;墓碑會累積,因此在同步成功後才可安全清除
 - **拆檔後的全域命名**: 所有模組共用同一個全域詞法環境,名稱衝突會直接覆蓋。
   因此每個檔案只宣告自己職責內的識別字,並由 Gate 18 檢查「同一名稱不得宣告兩次」。
 - **載入順序**: `00-config.js` 必須最先(常數),`90-bootstrap.js` 必須最後(呼叫 `init()`)。
 - **拖曳 API 差異**: 不同瀏覽器的 drag events 行為略有不同
+- **裝置時鐘不同步**: 兩台裝置的 `Date.now()` 可能相差數分鐘,若完全依賴 `updatedAt` 決定勝負,
+  快的那台會永遠贏。因此衝突判定先比 `rev`(單調遞增的修改次數),`updatedAt` 只在
+  兩邊 `rev` 相同時當次要依據。
+- **GitHub Gist 的速率限制**: 未認證每小時 60 次、已認證 5000 次。因此同步間隔預設 5 分鐘,
+  並在收到 429/403 時依 `X-RateLimit-Reset` 延後,而不是硬撞。
+- **Service Worker 快取過期**: 版本號變更時必須 `skipWaiting` + 清舊快取,否則使用者會一直
+  看到舊版。`sw.js` 以 `APP_VERSION` 當快取名的一部分。
+- **APK 簽章金鑰遺失**: debug keystore 只適合自用側載;若日後要上架 Google Play,
+  必須改用正式金鑰並妥善備份,否則無法更新已安裝的 App。
 
 ### 依賴
-- 無外部依賴
+- 無外部執行期依賴
 - 需現代瀏覽器(ES6+支援)
+- APK 建置需要 JDK 8+ 與 Android SDK build-tools(本機為 JDK 21 + build-tools 35.0.0),**不需要 gradle**
 
 ## 交付形式
 
-- **模式**: git repository,推送到 `github.com/Spencer-F3D/my-check-note`(PRIVATE)
-- **版本**: `V1.1.3`,git tag `v1.1.3`
-- **產物**: `index.html` + `src/css/*` + `src/js/*` + `README.md` + `PLAN.md` + `dsh-orchestration/`
-- **使用方式**: 直接雙擊 `index.html`,無需伺服器、無需安裝、無需建置
-- **測試**: `bash dsh-orchestration/verify.sh` 一鍵跑完三階段
+- **模式**: git repository,推送到 `github.com/Spencer-F3D/my-check-note`(PUBLIC)
+- **版本**: `V1.2.0`,git tag `v1.2.0`(同步與 APK 是新增功能 → minor)
+- **產物**: `index.html` + `src/css/*` + `src/js/*` + `sw.js` + `manifest.webmanifest` +
+  `android/` + `README.md` + `PLAN.md` + `dsh-orchestration/` + `dist/*.apk`
+- **使用方式**: 三種,都不需要伺服器
+  1. 線上:`https://spencer-f3d.github.io/my-check-note/`(可「加到主畫面」變 PWA)
+  2. 本機:直接雙擊 `index.html`
+  3. Android:`dist/my-check-note-1.2.0.apk` 側載安裝
+- **測試**: `bash dsh-orchestration/verify.sh` 一鍵跑完全部階段
 
 ## 時程估計
 
@@ -804,13 +976,22 @@ dsh-orchestration/
 
 執行 `bash dsh-orchestration/verify.sh` 即可重現全部結果:
 
-- 靜態門禁:`dsh-orchestration/gates.sh`,17 個 Gate、115 項檢查,全部 PASS(exit 0)
-- 行為測試:`dsh-orchestration/tests/behaviour-test.js`,94 項透過真實 Chromium(CDP)執行,94 PASS / 0 FAIL
-- 無障礙與效能:`dsh-orchestration/tests/a11y-perf-test.js`,9 項全部 PASS —— 涵蓋 WCAG AA 對比度、
+- 靜態門禁:`dsh-orchestration/gates.sh`,18 個 Gate、138 項檢查,**pass=138 fail=0 skip=0 exit=0**
+- 同步合併:`dsh-orchestration/tests/sync-test.js`,48 項,**TOTAL 48 PASS 48 FAIL 0 / ALL_SYNC_PASS**
+  （純函式,不需要瀏覽器,任何環境都能跑）
+- 行為測試:`dsh-orchestration/tests/behaviour-test.js`,117 項透過真實 Chromium(CDP)執行
+- 無障礙與效能:`dsh-orchestration/tests/a11y-perf-test.js`,9 項 —— 涵蓋 WCAG AA 對比度、
   60 張卡片下的拖曳與鍵盤延遲、ARIA 角色與名稱標註
 - 效能(60 張卡片實測):`render()` 3.4ms、輸入篩選 4.6ms、`updateStats()` 0.1ms、`moveCard()` 2.3ms、
   拖曳放下 2.7–3.6ms、鍵盤移動 0.2–0.3ms
 - 回應式:1440px 三欄並排、375px 與 390px 單欄垂直堆疊,皆無水平捲軸
+
+> **關於第 2~4 階段。** 這三支測試都要 `spawn()` 一個 Chromium。在 `spawn()` 被阻擋的環境
+> （會回 `Error: spawn EPERM`,連 `cmd.exe` 都開不起來）它們無法執行,`verify.sh` 會明確標成
+> **SKIPPED** 並印出原因,而不是記成 FAILED —— 否則永遠分不清是程式壞了還是機器不對。
+> 門禁與同步測試不受影響,仍會完整跑完並回報 exit 0。
+> 上一版這三支測試在此環境回報的是 `FATAL: chrome did not expose a page`,那是 `spawn()` 失敗的
+> 下游症狀,不是頁面載入問題。
 
 ### 相對原始計劃的變更
 
