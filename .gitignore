@@ -17,6 +17,24 @@ coverage/
 .gates-tmp.js
 
 # 測試用的 Chromium 使用者資料目錄(自寫 CDP harness 會產生,不該進版控)
+# 注意:這些目錄裡有 Default/Login Data、Cookies、Local Storage,
+# 是真正的瀏覽器憑證資料庫,一旦 commit 就等於把本機登入狀態推上公開 repo。
 _livecache*/
 _pdocache*/
 _probecache*/
+_smokecache*/
+_apk_smoke/
+
+# 一次性修補/探測腳本與輸出(開發過程的臨時產物,不是專案的一部分)
+_patch_*.py
+_fix_*.py
+_smoke_*.js
+_*.txt
+
+# Android 打包產物
+# APK 是可重現的建置結果(bash android/build-apk.sh 隨時重跑),
+# 簽章金鑰與暫存目錄則絕對不該進版控。
+android/build/
+android/assets/
+android/debug.keystore
+*.apk
