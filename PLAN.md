@@ -1,7 +1,7 @@
-# 學生任務看板 V1.2.0 - 開發計劃
+# 學生任務看板 V1.2.1 - 開發計劃
 
-> 目前版本:**V1.2.0**。版本號出現在 `src/js/00-config.js` 的 `APP_VERSION`、`index.html` 的頁尾、
-> `README.md`、`PLAN.md` 與 git tag(`v1.2.0`),五處必須一致,由 Gate 18.5 把關。
+> 目前版本:**V1.2.1**。版本號出現在 `src/js/00-config.js` 的 `APP_VERSION`、`index.html` 的頁尾、
+> `README.md`、`PLAN.md` 與 git tag(`v1.2.1`),五處必須一致,由 Gate 18.5 把關。
 >
 > 另有第六處 `sw.js` 的 `APP_VERSION_FOR_CACHE`:Service Worker 在獨立執行環境,讀不到
 > `00-config.js` 的 `APP_VERSION`,只能手寫一份。它由 Gate 18.9 單獨比對,漏改即失敗。
@@ -315,7 +315,7 @@
 
 ### 版本號
 
-> 以下四項是 AC-23(v1.1.3 當時)的落地記錄,保留原文;v1.2.0 的版本號同步見 AC-28。
+> 以下四項是 AC-23(v1.1.3 當時)的落地記錄,保留原文;後續的版本號同步與缺陷修正見 AC-28。
 
 - [x] `src/js/00-config.js` 有單一來源 `const APP_VERSION = '1.1.3'`
 - [x] `index.html` 頁尾顯示 `V1.1.3`
@@ -328,7 +328,7 @@
 - [x] `gates.sh` 改為掃描整棵原始碼樹(CSS + JS 全部檔案),不再只 grep `index.html`
 - [x] 新增 Gate 18:檔案結構、版本號一致性、載入順序、無殘留內嵌實作
 - [x] 既有 17 個 Gate、115 項檢查在拆檔後**全部仍然通過**
-- [x] 行為測試 117 項、無障礙/效能 9 項在拆檔後**全部仍然通過**
+- [x] 行為測試 117 項、無障礙/效能 9 項在拆檔後**全部仍然通過**(v1.2.1 追加 2 項損壞資料處理 → 119 項)
 - [x] 新增靜態檢查:每個 js 檔以獨立 `vm.Script` 編譯,確認無語法錯誤
 
 ### GitHub
@@ -350,7 +350,7 @@
 | 指令 | 結果 |
 | --- | --- |
 | `bash dsh-orchestration/gates.sh` | **pass=138 fail=0 skip=0 exit=0**(原 17 Gate / 115 項 → 18 Gate / 138 項) |
-| `node dsh-orchestration/tests/behaviour-test.js` | **TOTAL 117 PASS 117 FAIL 0 / ALL_BEHAVIOUR_PASS** |
+| `node dsh-orchestration/tests/behaviour-test.js` | **TOTAL 119 PASS 119 FAIL 0 / ALL_BEHAVIOUR_PASS** |
 | `node dsh-orchestration/tests/a11y-perf-test.js` | **TOTAL failures: 0**(9 項,WCAG violations=0) |
 | `bash dsh-orchestration/verify.sh` | **全部驗證通過**(三階段) |
 
@@ -448,7 +448,7 @@
 | 階段 | 結果 |
 | --- | --- |
 | 靜態門禁 | 130 pass / 0 fail(Gate 1~18) |
-| 行為測試 | 117 pass / 0 fail |
+| 行為測試 | 119 pass / 0 fail |
 | 無障礙與效能 | 0 失敗(WCAG violations=0、60 張卡 drop=8.7ms) |
 
 #### 擴張熱區是真的可點,不是帳面數字
@@ -537,6 +537,53 @@ App 的核心價值是「隨時記得住」,所以網路只能是加分項,不�
 - [x] 產物輸出到 `dist/my-check-note-<version>.apk`,並以 `aapt dump badging` 驗證套件名、版本、`minSdk` 正確
 - [x] `dist/` 不進版控(`.gitignore`),但 APK 會留給使用者下載
 - [x] 文件說明如何安裝(允許「安裝未知來源」)與如何用 `adb install` 側載
+
+## AC-28 v1.2.1 缺陷修正與回歸測試
+
+v1.2.0 交付後做了一輪完整審查(逐檔閱讀 + 實測),找出 11 個報告與測試都沒覆蓋到的實質缺陷。
+這一節記錄修了什麼、為什麼原本會壞、以及用什麼測試把它釘住。
+
+- [x] **編輯不會同步(最嚴重)** —— `commitChange()` 用 `APP_STATE.cards.slice()` 當「改動前」快照,
+  `slice()` 只複製陣列、元素仍是同一批物件參照。mutator 幾乎都是就地修改(`target.title = ...`),
+  所以「改動前」跟著一起被改掉,`trackChange` 比對不出差異 → `rev` 不增加、`pending` 不含該 id。
+  症狀是「新增會同步、刪除會同步,編輯永遠不會」,而且完全沒有錯誤訊息。改用深拷貝
+  (`JSON.parse(JSON.stringify(...))`),`undo()` 內同樣處理。
+- [x] **同步狀態列卡在「同步中」** —— `syncInFlight` 在 `updateSyncUI()` 之後才歸零,畫面讀到的仍是 `true`;
+  且 `transport.read()` 若同步拋例外,`syncInFlight` 會永遠停在 `true`,整個同步功能報廢
+  (之後每次呼叫都只回 `in-flight`)。改為先歸零再更新畫面,並把 `read()` 包進
+  `Promise.resolve().then(...)` 讓同步例外一律變成 rejected promise。
+- [x] **同步中沒有視覺回饋** —— 進入 `runSync` 後沒有立刻 `updateSyncUI`,整個連線過程畫面都停在舊狀態。
+- [x] **衝突清單無限累加** —— 每輪背景同步都會把同一個衝突再回報一次,原本用 `concat` 累加,
+  「檢視衝突(3)」會一路長到 (15) 且全是同一張卡。改為以 `cardId` 去重、新的覆蓋舊的。
+- [x] **衝突決議後被蓋回去** —— `stripSyncFields` 會把 `rev` 拿掉,`resolveConflict` 從 0 往上加
+  得到 `rev=1`,低於遠端那份,下次同步立刻被蓋回。衝突物件改為額外保存 `localRev` / `remoteRev`,
+  決議後取 `max(兩邊)+1`。
+- [x] **備份不完整** —— 匯出只帶 `cards/wipLimit/version/tombstones/syncClock`,少了
+  `syncBase`/`lastSyncAt`/`pending`/`conflicts`/`deviceId`。「匯出 → 換裝置 → 匯入 → 同步」會失去
+  基準點,每張卡都被視為「新出現」,遠端舊資料有機會蓋掉剛匯入的內容。
+- [x] **空墓碑不會覆蓋** —— `applyBackup()` 只在 `tombstones.length > 0` 時才覆蓋。
+  「匯出當下沒有任何刪除紀錄」是有效事實,必須套用;只看長度的寫法會讓本機殘留的舊墓碑活下來。
+- [x] **一張壞卡毀掉整個看板** —— `loadState()` 對單張卡片格式錯誤直接 `throw`,
+  外層 `catch` 後 `return false` → 載入範例資料,等於整本筆記本消失。改為逐張隔離:
+  壞卡通通跳過、原始內容備份到 `weeklyTaskBoard-invalid-backup`、啟動時播報略過張數。
+- [x] **啟動時任一 DOM id 缺失就整支死掉** —— `init()` 有 22 處
+  `document.getElementById('x').addEventListener(...)`,任一 id 被改名或漏掉就會在該行拋
+  `TypeError`,後面所有事件(含渲染與同步)全部綁不上,使用者看到「開得起來但每顆按鈕都沒反應」。
+  改為統一走 `on(id, eventName, handler)`:缺元素只少一個功能,並留一行 `console.warn`。
+- [x] **id 生成有碰撞風險** —— `generateId()` 用 `Math.random().toString(36).substr(2, 9)`
+  (`substr` 已棄用)。改為 `crypto.getRandomValues` 優先 + 遞增序號,`sub-` 前綴的子任務 id 同步處理。
+- [x] **選擇器未跳脫** —— `focusCard()` 直接字串拼接 `'.card[data-card-id="' + cardId + '"]'`,
+  含引號或反斜線的 id 會讓 `querySelector` 丟 `SyntaxError`。改為 `CSS.escape`(含 fallback)。
+- [x] **gist raw_url 被 HTTP 快取** —— `raw_url` 指向 `gist.githubusercontent.com`,Service Worker
+  攔不到(跨來源)但瀏覽器 HTTP 快取攔得到,GitHub 對 raw 內容回可快取標頭。少了 `cache: 'no-store'`
+  會靜默讀到「上一次同步」的舊內容,使用者只會覺得「怎麼同步都不會動」。
+
+回歸測試:
+
+- `dsh-orchestration/tests/sync-test.js` 新增 19 項(48 → **67**):就地編輯要被抓到、
+  衝突清單去重、衝突要帶兩邊 `rev`、備份要帶走同步狀態。
+- `dsh-orchestration/tests/behaviour-test.js` 新增 2 項(117 → **119**):單張壞卡不毀整塊看板、
+  無法解析的存檔仍會備份原始字串。
 
 ## 使用者情境:學生身分適配
 
@@ -953,13 +1000,14 @@ SyncEngine.run()
 ## 交付形式
 
 - **模式**: git repository,推送到 `github.com/Spencer-F3D/my-check-note`(PUBLIC)
-- **版本**: `V1.2.0`,git tag `v1.2.0`(同步與 APK 是新增功能 → minor)
+- **版本**: `V1.2.1`,git tag `v1.2.1`(v1.2.0 是同步與 APK 的新增功能 → minor;
+  v1.2.1 是缺陷修正 → patch)
 - **產物**: `index.html` + `src/css/*` + `src/js/*` + `sw.js` + `manifest.webmanifest` +
   `android/` + `README.md` + `PLAN.md` + `dsh-orchestration/` + `dist/*.apk`
 - **使用方式**: 三種,都不需要伺服器
   1. 線上:`https://spencer-f3d.github.io/my-check-note/`(可「加到主畫面」變 PWA)
   2. 本機:直接雙擊 `index.html`
-  3. Android:`dist/my-check-note-1.2.0.apk` 側載安裝
+  3. Android:`dist/my-check-note-1.2.1.apk` 側載安裝
 - **測試**: `bash dsh-orchestration/verify.sh` 一鍵跑完全部階段
 
 ## 時程估計
@@ -977,9 +1025,9 @@ SyncEngine.run()
 執行 `bash dsh-orchestration/verify.sh` 即可重現全部結果:
 
 - 靜態門禁:`dsh-orchestration/gates.sh`,18 個 Gate、138 項檢查,**pass=138 fail=0 skip=0 exit=0**
-- 同步合併:`dsh-orchestration/tests/sync-test.js`,48 項,**TOTAL 48 PASS 48 FAIL 0 / ALL_SYNC_PASS**
+- 同步合併:`dsh-orchestration/tests/sync-test.js`,67 項,**TOTAL 67 PASS 67 FAIL 0 / ALL_SYNC_PASS**
   （純函式,不需要瀏覽器,任何環境都能跑）
-- 行為測試:`dsh-orchestration/tests/behaviour-test.js`,117 項透過真實 Chromium(CDP)執行
+- 行為測試:`dsh-orchestration/tests/behaviour-test.js`,119 項透過真實 Chromium(CDP)執行
 - 無障礙與效能:`dsh-orchestration/tests/a11y-perf-test.js`,9 項 —— 涵蓋 WCAG AA 對比度、
   60 張卡片下的拖曳與鍵盤延遲、ARIA 角色與名稱標註
 - 效能(60 張卡片實測):`render()` 3.4ms、輸入篩選 4.6ms、`updateStats()` 0.1ms、`moveCard()` 2.3ms、
@@ -1017,3 +1065,6 @@ SyncEngine.run()
    比賽卡片的截止日只代表「提交作品 / 出賽」。舊資料中無報名欄位的比賽卡視為已報名載入。詳見 AC-20。
 9. **響應式實測與正式部署**(依 m01964/m01968 指示) —— 以 11 種尺寸實測 DOM 後修正觸控目標、
    輸入框字級與直式對話框的按鈕可見性,並改用 GitHub Pages 正式上線提供可直接開啟的網址。詳見 AC-24。
+10. **v1.2.0 交付後的缺陷修正**(依使用者指示「修好全部的 bug」) —— 逐檔審查找出 11 個
+    測試與文件都沒覆蓋到的實質缺陷,其中「編輯不會同步」與「同步狀態卡在同步中」直接影響
+    同步功能的可用性。全部已修,並補上 19 項同步回歸測試與 2 項資料損壞測試。詳見 AC-28。

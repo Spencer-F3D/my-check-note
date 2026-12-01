@@ -1,4 +1,4 @@
-# 學生任務看板 V1.2.0
+# 學生任務看板 V1.2.1
 
 一個給學生用的單頁任務看板。把測驗溫習、比賽、報告、功課放進同一個看板，
 回答三個每天都會遇到的問題：**現在該先做哪一個**、**這週還有多滿**、**哪件事快到期了**。
@@ -22,7 +22,7 @@
 
 1. **線上下載即用** —— 開啟上面的網址。
 2. **本機使用** —— 直接用瀏覽器打開 `index.html`。不需要伺服器、不需要安裝、不需要建置。
-3. **Android APK** —— 側載 `dist/my-check-note-1.2.0.apk`（見下方「Android 安裝」）。
+3. **Android APK** —— 側載 `dist/my-check-note-1.2.1.apk`（見下方「Android 安裝」）。
 
 ```
 雙擊 index.html
@@ -53,7 +53,7 @@ APK 是**直接呼叫 Android build-tools** 產生的（不需要 gradle、不�
 bash android/build-apk.sh
 ```
 
-產物在 `dist/my-check-note-1.2.0.apk`。建置需要 JDK 8+ 與 Android SDK build-tools
+產物在 `dist/my-check-note-1.2.1.apk`。建置需要 JDK 8+ 與 Android SDK build-tools
 （本機為 JDK 21 + build-tools 35.0.0）。
 
 **側載方式一：檔案管理員**
@@ -65,7 +65,7 @@ bash android/build-apk.sh
 **側載方式二：adb**
 
 ```bash
-adb install -r dist/my-check-note-1.2.0.apk
+adb install -r dist/my-check-note-1.2.1.apk
 ```
 
 `-r` 表示覆蓋安裝、保留既有資料。要從乾淨狀態測試時先 `adb uninstall io.github.spencerf3d.mychecknote`。
@@ -116,9 +116,9 @@ APK 的 assets 內含 `index.html`、全部 CSS/JS、`sw.js`、`manifest.webmani
 
 ## 版本
 
-目前版本：**V1.2.0**（git tag `v1.2.0`）
+目前版本：**V1.2.1**（git tag `v1.2.1`）
 
-版本號只有一個來源：`src/js/00-config.js` 的 `const APP_VERSION = '1.2.0'`。
+版本號只有一個來源：`src/js/00-config.js` 的 `const APP_VERSION = '1.2.1'`。
 頁尾顯示、`README.md`、`PLAN.md` 與 git tag 必須一致，由 `gates.sh` 的 Gate 18.5 交叉比對。
 改版時只需要改這一行，再同步文件與 tag。
 
@@ -172,7 +172,7 @@ dsh-orchestration/         門禁與測試
 # 靜態門禁(18 個 Gate)
 bash dsh-orchestration/gates.sh
 
-# 行為測試(117 項,真實 Chromium over CDP)
+# 行為測試(119 項,真實 Chromium over CDP)
 node dsh-orchestration/tests/behaviour-test.js
 
 # 無障礙與效能(9 項)
@@ -181,7 +181,10 @@ node dsh-orchestration/tests/a11y-perf-test.js
 # 響應式尺寸稽核(12 種尺寸 + 4 種對話框幾何)
 node dsh-orchestration/tools/rwd-audit.js
 
-# 一次跑完上面四項(門禁→行為→無障礙→響應式)
+# 同步合併單元測試(67 項,純函式,不需要瀏覽器)
+node dsh-orchestration/tests/sync-test.js
+
+# 一次跑完上面五項(門禁→同步→行為→無障礙→響應式)
 bash dsh-orchestration/verify.sh
 
 # 額外:對已部署的線上版本做端到端驗證
