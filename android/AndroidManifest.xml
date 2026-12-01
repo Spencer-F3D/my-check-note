@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  AndroidManifest.xml — 學生任務看板 (my-check-note)
+
+  package / versionName / versionCode 是「文件上的預設值」。
+  android/build-apk.sh 會把 versionName/versionCode 以
+  src/js/00-config.js 的 APP_VERSION 為單一來源在 staging 副本裡覆寫,
+  所以正式 APK 的版本永遠跟著 app 版本走,不會漂移。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.spencerf3d.mychecknote">
+
+    <!--
+      minSdk 24 (Android 7.0):WebView 的 shouldInterceptRequest + evaluateJavascript
+      在這個層級都穩定,而且覆蓋率足夠。targetSdk 35 符合 Google Play 現行要求。
+    -->
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="35" />
+
+    <!--
+      只宣告一個權限:INTERNET。
+      app 本體完全離線(所有檔案都打包在 assets/ 裡,由 shouldInterceptRequest 供應),
+      這個權限純粹是給選用的「跨裝置同步」用的。沒有儲存、沒有位置、沒有相機,
+      因為資料只存在裝置本地的 localStorage/IndexedDB,不需要碰檔案系統。
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!--
+      allowBackup="false":資料是「裝置本地」的設計。
+      看板的狀態存在 WebView 的 localStorage 裡,若允許 auto backup,
+      Google 會把它同步到雲端並在還原時灌回另一台裝置,
+      造成兩個裝置的看板狀態互相覆蓋(localStorage 的整包覆寫不是合併)。
+      同步層自己有一套跨裝置機制,不該由 OS 的備份通道插手,所以關掉。
+    -->
+    <application
+        android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="false"
+        android:hardwareAccelerated="true"
+        android:allowBackup="false"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+
+        <!--
+          configChanges:自己吃掉旋轉/尺寸/鍵盤/UI mode 的變化,
+          系統就不會重建 Activity,WebView 也就不會重新載入而丟掉畫面狀態
+          (捲動位置、開著的對話框、輸入到一半的內容)。
+
+          windowSoftInputMode="adjustResize":鍵盤彈出時縮小 WebView 而不是平移整個視窗,
+          這樣 fixed/sticky 的底部控制列不會被鍵盤蓋住。
+        -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
+            android:windowSoftInputMode="adjustResize"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

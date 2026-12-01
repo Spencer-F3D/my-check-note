@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 圖示配色。背景取用 web 版 favicon 的深藍灰(#2d3748),維持一致的識別。 -->
+<resources>
+    <color name="ic_launcher_background">#2D3748</color>
+</resources>

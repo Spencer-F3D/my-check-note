@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  strings.xml
+  
+  注意:app_name 是「繁體中文」(Traditional Chinese),這是刻意的選擇,不是漏翻。
+  目標使用者是台灣的中小學/補教現場,介面與看板術語都用台灣慣用語
+  (例如「待辦」「進行中」「完成」)。簡體或英文會讓使用者覺得對不上他們的語境,
+  所以 app 名稱與所有內建字串固定用繁體中文,不做多語系資源。
+-->
+<resources>
+    <string name="app_name">學生任務看板</string>
+</resources>

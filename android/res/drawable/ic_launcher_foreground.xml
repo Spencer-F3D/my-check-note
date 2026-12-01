@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ic_launcher_foreground.xml — 自適應圖示的前景層。
+
+  108x108 的 viewport 是自適應圖示的固定規格;實際會被裁成各種形狀
+  (圓、方、水滴),所以內容全部集中在中央 66x66 的安全區內,
+  再怎麼裁都不會切到勾勾。
+
+  造型沿用 web 版 favicon 的綠色勾勾(#68d391),只是放大重畫。
+  只用單一 path + stroke,不用任何點陣圖,任何密度都清晰。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!--
+      座標直接取自 web 版 favicon 的 path "M9 16.5 l4.5 4.5 L23 11.5"
+      (32x32 viewport、stroke-width 3.2),整個乘上 108/32 = 3.375 換到這個 viewport,
+      所以兩邊的勾勾形狀與比例完全一致。外框 30.4..77.6 x 38.8..70.9,置中。
+    -->
+    <path
+        android:pathData="M30.375,55.6875 L45.5625,70.875 L77.625,38.8125"
+        android:strokeColor="#68D391"
+        android:strokeWidth="10.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+</vector>
