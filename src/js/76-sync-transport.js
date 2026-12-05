@@ -102,11 +102,17 @@ const gistTransport = {
     // 還沒建立過 gist → 視為遠端為空,由 runSync 走「第一次直接推上去」
     if (!config.gistId) return Promise.resolve(null);
 
+    // cache: 'no-store' 是必要的。
+    // GitHub 對 gist API 回 `Cache-Control: private, max-age=60`,而這裡讀的是
+    // 「上一次同步寫上去的最新版本」。少了這個選項,60 秒內第二次同步會直接
+    // 拿到瀏覽器快取的舊 JSON,合併基準變成過期的,而且沒有任何錯誤訊息 ——
+    // 使用者只看到「同步了但沒動」。
     return fetch('https://api.github.com/gists/' + encodeURIComponent(config.gistId), {
       headers: {
         Authorization: 'Bearer ' + config.gistToken,
         Accept: 'application/vnd.github+json'
-      }
+      },
+      cache: 'no-store'
     }).then(response => {
       if (response.status === 401) {
         throw nonRetryable('GitHub token 無效或已過期');

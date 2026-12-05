@@ -6,6 +6,66 @@
  */
 
 
+// ==================== 欄位內手動排序 ====================
+// order 只在「同一個欄位內」有意義,不同欄位之間的數字不需要可比。
+// 舊資料沒有 order 時以 createdAt 當基準 —— 這樣升級後既有卡片不會突然大風吹,
+// 而且新卡片(createdAt 最大)自然會排在最後,符合直覺。
+function getCardOrder(card) {
+  if (!card) return 0;
+  if (typeof card.order === 'number' && isFinite(card.order)) return card.order;
+  return typeof card.createdAt === 'number' ? card.createdAt : 0;
+}
+
+
+function compareCardOrder(a, b) {
+  const delta = getCardOrder(a) - getCardOrder(b);
+  // 同 order 時用 createdAt 決勝,保證排序穩定、每次重繪順序一致
+  if (delta !== 0) return delta;
+  return (a.createdAt || 0) - (b.createdAt || 0);
+}
+
+
+// 新卡片一律排到最後:取全表最大值 + 1
+function nextCardOrder() {
+  let max = 0;
+  APP_STATE.cards.forEach(card => {
+    const value = getCardOrder(card);
+    if (value > max) max = value;
+  });
+  return max + 1;
+}
+
+
+// 依「由前到後」的 id 清單重編某一欄的 order。
+// 整欄重編而不是只算插入點,是為了避免浮點中位數反覆插入後精度耗盡。
+function renumberColumn(orderedIds) {
+  orderedIds.forEach((id, index) => {
+    const card = APP_STATE.cards.find(c => c.id === id);
+    if (card) card.order = index;
+  });
+}
+
+
+function columnCardIds(status, excludeId) {
+  return APP_STATE.cards
+    .filter(card => card.status === status && card.id !== excludeId)
+    .sort(compareCardOrder)
+    .map(card => card.id);
+}
+
+
+// 把一張卡放到指定欄位的指定位置。index 為 null 時排到最後。
+function placeCardInColumn(card, status, index) {
+  card.status = status;
+  const siblings = columnCardIds(status, card.id);
+  const at = (typeof index === 'number' && index >= 0 && index <= siblings.length)
+    ? index
+    : siblings.length;
+  siblings.splice(at, 0, card.id);
+  renumberColumn(siblings);
+}
+
+
 // ==================== 卡片操作 ====================
 function createCard(data) {
   const type = normalizeType(data.type);
@@ -33,6 +93,8 @@ function createCard(data) {
       // 新卡片一律從「待辦」開始,所以還沒有完成時間
       completedAt: null,
       status: 'todo',
+      // 新卡片排在「待辦」最下面,不搶走使用者原本的排序
+      order: nextCardOrder(),
       createdAt: Date.now(),
       updatedAt: Date.now()
     });
@@ -104,16 +166,20 @@ function deleteCard(id) {
   return true;
 }
 
-function moveCard(cardId, newStatus) {
+// index 是「在目標欄位中的插入位置」(null = 排到最後)。
+// 同欄位拖曳時 index 有值,代表是單純的排序調整,不記為跨欄移動。
+function moveCard(cardId, newStatus, index) {
   const card = APP_STATE.cards.find(c => c.id === cardId);
   if (!card) return false;
   if (STATUS_ORDER.indexOf(newStatus) === -1) return false;
 
-  // 已經在該欄位:不記錄歷史、不重繪
-  if (card.status === newStatus) return true;
+  const sameColumn = card.status === newStatus;
 
-  // WIP 上限檢查
-  if (newStatus === 'inProgress') {
+  // 同欄位但沒指定位置 = 什麼都沒變,不記錄歷史、不重繪
+  if (sameColumn && typeof index !== 'number') return true;
+
+  // WIP 上限檢查(只在真的跨欄進來時檢查)
+  if (!sameColumn && newStatus === 'inProgress') {
     const inProgressCount = APP_STATE.cards.filter(c => c.status === 'inProgress').length;
     if (inProgressCount >= APP_STATE.wipLimit) {
       showWipWarning();
@@ -125,13 +191,40 @@ function moveCard(cardId, newStatus) {
   const title = card.title;
   commitChange(() => {
     const target = APP_STATE.cards.find(c => c.id === cardId);
-    target.status = newStatus;
     // 進入完成才開始計算保留期;移出完成就清掉,避免下次完成時沿用舊時間
-    target.completedAt = newStatus === 'done' ? Date.now() : null;
+    if (!sameColumn) {
+      target.completedAt = newStatus === 'done' ? Date.now() : null;
+    }
     target.updatedAt = Date.now();
+    placeCardInColumn(target, newStatus, index);
   });
-  announce('「' + title + '」已移至「' + STATUS_LABELS[newStatus] + '」');
+
+  if (sameColumn) {
+    const position = columnCardIds(newStatus).indexOf(cardId) + 1;
+    announce('「' + title + '」已移到第 ' + position + ' 位');
+  } else {
+    announce('「' + title + '」已移至「' + STATUS_LABELS[newStatus] + '」');
+  }
   return true;
+}
+
+
+// 鍵盤版的同欄位排序:Alt/Ctrl + ↑↓ 一次移動一位。
+// 滑鼠拖曳有的能力,鍵盤也要有,否則只用鍵盤的人無法調整順序。
+function nudgeCardInColumn(cardId, delta) {
+  const card = APP_STATE.cards.find(c => c.id === cardId);
+  if (!card) return false;
+
+  const ids = columnCardIds(card.status);
+  const from = ids.indexOf(cardId);
+  if (from === -1) return false;
+
+  const to = from + delta;
+  if (to < 0 || to >= ids.length) {
+    announce(delta < 0 ? '已經在這一欄的最前面' : '已經在這一欄的最後面');
+    return false;
+  }
+  return moveCard(cardId, card.status, to);
 }
 
 function showWipWarning() {

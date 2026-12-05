@@ -417,10 +417,26 @@ else
 fi
 
 # innerHTML 的插值若沒經過 escapeHtml, 就是 XSS 破口。
-if has "textContent = String(text"; then
-  pass "escapeHtml 以 textContent 實作(不吃 HTML 實體陷阱)"
+# escapeHtml 的輸出也會被放進屬性值(for/id/data-*/aria-label), 所以必須連
+# 引號一起跳脫 —— 只跳脫 & < > 的實作會在屬性裡被跳出屬性值注入標籤。
+# 同時確認它是純字串替換(不經過 DOM), 這樣才能在任何環境與時機呼叫。
+if grep -qF '&quot;' "$JS_DIR/10-utils.js" && grep -qF '&#39;' "$JS_DIR/10-utils.js"; then
+  pass "escapeHtml 連引號一起跳脫(可安全用於屬性值)"
+else
+  fail "escapeHtml 未跳脫引號, 屬性值插值可能被跳出"
+fi
+
+if grep -qF '.replace(/[&<>"' "$JS_DIR/10-utils.js"; then
+  pass "escapeHtml 以字串替換實作(不依賴 DOM)"
 else
   fail "escapeHtml 實作方式不明, 可能有轉義漏洞"
+fi
+
+# 同上:屬性值插值必須是經過 escapeHtml 的, 不能直接把使用者輸入接進引號。
+if grep -qE 'data-[a-z-]+="'"'"' \+ escapeHtml' "$JS_DIR/60-render.js" "$JS_DIR/78-sync-ui.js"; then
+  pass "屬性值插值皆經過 escapeHtml"
+else
+  fail "有屬性值插值未經過 escapeHtml"
 fi
 
 # ==================== Gate 13: 卡片「更多」選單 (AC-13) ====================
@@ -965,7 +981,9 @@ else
   fail "沒有排除非完成狀態, 待辦/進行中可能被誤刪"
 fi
 
-if body_of getExpiredDoneCards | grep -qF "RETENTION_DONE_MS"; then
+if body_of getExpiredDoneCards | grep -qF "getRetentionMs()"; then
+  pass "以保留期門檻判斷是否到期"
+elif body_of getExpiredDoneCards | grep -qF "RETENTION_DONE_MS"; then
   pass "以保留期門檻判斷是否到期"
 else
   fail "到期判斷沒有使用保留期"
@@ -1173,6 +1191,30 @@ else
   else
     fail "PLAN.md 版本是 '$PLAN_VER', 應為 $APP_VERSION_VALUE"
   fi
+
+  # sw.js 的快取名也帶著版本號,而它是「使用者會不會拿到新版」的觸發點。
+  # 這裡沒跟著改,改再多程式碼使用者都還跑在舊快取上,而且完全沒有症狀
+  # 可循 —— 只有人工比對才抓得到,所以交給門禁。
+  SW_VER=$(grep -oE "^const APP_VERSION_FOR_CACHE = 'v[0-9.]+';" "$ROOT_DIR/sw.js" 2>/dev/null |
+    sed -E "s/.*'v([^']+)'.*/\1/")
+  if [ "$SW_VER" = "$APP_VERSION_VALUE" ]; then
+    pass "sw.js 快取版本 v$SW_VER 與 APP_VERSION 一致(改版會觸發更新)"
+  else
+    fail "sw.js 快取版本是 'v$SW_VER', 應為 $APP_VERSION_VALUE(否則使用者拿不到新版)"
+  fi
+
+  # CORE_ASSETS 少列一個檔案,離線時就缺那一塊,而且只有在離線時才發現。
+  SW_MISSING=()
+  for f in "$JS_DIR"/*.js "$CSS_DIR"/*.css; do
+    [ -f "$f" ] || continue
+    grep -qF "./src/$(basename "$(dirname "$f")")/$(basename "$f")" "$ROOT_DIR/sw.js" ||
+      SW_MISSING+=("$(basename "$f")")
+  done
+  if [ ${#SW_MISSING[@]} -eq 0 ]; then
+    pass "sw.js 的 CORE_ASSETS 涵蓋所有 CSS/JS(離線不缺檔)"
+  else
+    fail "sw.js 的 CORE_ASSETS 漏列: ${SW_MISSING[*]}"
+  fi
 fi
 
 # --- 18.6 README.md 存在且非空 ---
@@ -1275,6 +1317,72 @@ if [ -f "$BUILD_APK" ]; then
   fi
 else
   fail "找不到 android/build-apk.sh"
+fi
+
+# --- 18.12 測試檔齊備, 而且 verify.sh 真的把它們接上 ---
+# 這一條防的是「有測試檔但沒人跑」。新增一支測試檔卻忘了加進 verify.sh,
+# 它就會永遠是綠的 —— 因為根本沒執行過。同理也確認 verify.sh 提到的
+# 每一支測試檔都真的存在(改名或刪檔後留下的死引用)。
+TEST_DIR="$SCRIPT_DIR/tests"
+VERIFY_SH="$SCRIPT_DIR/verify.sh"
+TEST_MISSING=()
+for t in unit-test.js sync-test.js behaviour-test.js a11y-perf-test.js; do
+  [ -f "$TEST_DIR/$t" ] || TEST_MISSING+=("tests/$t")
+done
+for t in rwd-audit.js; do
+  [ -f "$SCRIPT_DIR/tools/$t" ] || TEST_MISSING+=("tools/$t")
+done
+if [ ${#TEST_MISSING[@]} -eq 0 ]; then
+  pass "測試檔齊備(4 支單元/行為測試 + 1 支響應式稽核)"
+else
+  fail "測試檔缺少: ${TEST_MISSING[*]}"
+fi
+
+if [ -f "$VERIFY_SH" ]; then
+  UNWIRED=()
+  for t in unit-test.js sync-test.js behaviour-test.js a11y-perf-test.js rwd-audit.js; do
+    grep -qF "$t" "$VERIFY_SH" || UNWIRED+=("$t")
+  done
+  DEAD_REF=()
+  for t in $(grep -oE 'tests/[a-z0-9-]+\.js|tools/[a-z0-9-]+\.js' "$VERIFY_SH" | sort -u); do
+    [ -f "$SCRIPT_DIR/$t" ] || DEAD_REF+=("$t")
+  done
+  if [ ${#UNWIRED[@]} -eq 0 ] && [ ${#DEAD_REF[@]} -eq 0 ]; then
+    pass "verify.sh 接上全部測試,而且沒有指向不存在檔案的死引用"
+  else
+    fail "verify.sh 未接上: ${UNWIRED[*]:-無} / 死引用: ${DEAD_REF[*]:-無}"
+  fi
+else
+  fail "找不到 dsh-orchestration/verify.sh"
+fi
+
+# --- 18.13 CI 必須真的存在, 而且要跑到該跑的東西 ---
+# 有 workflow 檔不代表它在把關: 忘了 checkout、只跑 echo、或漏掉某支測試,
+# 徽章一樣是綠的。這裡比對三件事 —— 檔案在、三個必跑指令都在、
+# 而且它沒有偷偷引入 npm 依賴(整個專案零依賴是刻意的設計約束)。
+CI_FILE="$ROOT_DIR/.github/workflows/ci.yml"
+if [ -f "$CI_FILE" ]; then
+  CI_MISSING=()
+  for cmd in "dsh-orchestration/gates.sh" \
+             "dsh-orchestration/tests/unit-test.js" \
+             "dsh-orchestration/tests/sync-test.js"; do
+    grep -qF "$cmd" "$CI_FILE" || CI_MISSING+=("$cmd")
+  done
+  grep -qF "actions/checkout@" "$CI_FILE" || CI_MISSING+=("actions/checkout")
+  if [ ${#CI_MISSING[@]} -eq 0 ]; then
+    pass "CI workflow 跑門禁與兩支不需瀏覽器的測試"
+  else
+    fail "CI 沒有執行: ${CI_MISSING[*]}"
+  fi
+
+  # 只比對 YAML 的實際指令, 不比對註解 —— 註解裡當然會提到 "不要用 npm ci"。
+  if grep -vE '^[[:space:]]*#' "$CI_FILE" | grep -qE '(^|[^a-z])npm (ci|install)'; then
+    fail "CI 引入了 npm 依賴(本專案宣告零依賴)"
+  else
+    pass "CI 沒有引入任何 npm 依賴"
+  fi
+else
+  fail "找不到 .github/workflows/ci.yml(改壞了沒有任何自動檢查)"
 fi
 
 # 移除合併暫存檔(mktemp 開的檔在 /tmp, 不屬於專案, 一併清掉)

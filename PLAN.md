@@ -1,7 +1,7 @@
-# 學生任務看板 V1.2.1 - 開發計劃
+# 學生任務看板 V1.3.0 - 開發計劃
 
-> 目前版本:**V1.2.1**。版本號出現在 `src/js/00-config.js` 的 `APP_VERSION`、`index.html` 的頁尾、
-> `README.md`、`PLAN.md` 與 git tag(`v1.2.1`),五處必須一致,由 Gate 18.5 把關。
+> 目前版本:**V1.3.0**。版本號出現在 `src/js/00-config.js` 的 `APP_VERSION`、`index.html` 的頁尾、
+> `README.md`、`PLAN.md` 與 git tag(`v1.3.0`),五處必須一致,由 Gate 18.5 把關。
 >
 > 另有第六處 `sw.js` 的 `APP_VERSION_FOR_CACHE`:Service Worker 在獨立執行環境,讀不到
 > `00-config.js` 的 `APP_VERSION`,只能手寫一份。它由 Gate 18.9 單獨比對,漏改即失敗。
@@ -585,6 +585,99 @@ v1.2.0 交付後做了一輪完整審查(逐檔閱讀 + 實測),找出 11 個報
 - `dsh-orchestration/tests/behaviour-test.js` 新增 2 項(117 → **119**):單張壞卡不毀整塊看板、
   無法解析的存檔仍會備份原始字串。
 
+## AC-29 依審查建議全面強化(正確性、效能、可維護性)
+
+v1.2.1 之後依《優化與改進建議》逐項落實。原則:**只做能指出「原本會怎樣壞掉」的項目**,
+不為了看起來勤勞而重寫能動的程式。以下每一條都附上「原本的症狀」與釘住它的測試。
+
+### 一、真的會壞的(P0)
+
+- [x] **`escapeHtml()` 不跳脫引號(XSS)** —— 原本用 `div.textContent` 再讀 `innerHTML`,
+  只跳脫 `& < >`。但這個函式有 6 處被插進**屬性值**(`src/js/60-render.js` 的
+  `for=`/`id=`/`data-subtask-id=`/`aria-label=`,`src/js/78-sync-ui.js` 的 `data-card-id=`)。
+  標題含一個 `"` 就能跳出屬性、注入新屬性;而同步進來的卡片標題來自另一台裝置,
+  等於遠端可控。改為 `/[&<>"']/g` 字串替換(不依賴 DOM,`&` 先做),屬性位置另走
+  `setAttribute`。由 Gate 12 與 `unit-test.js` 第 1 組把關。
+- [x] **`index.html` 的 `#syncBar` 少了結尾 `>`** —— 下一個 `<span class="sync-dot">`
+  被當成屬性吃掉,`.sync-dot` 從此不存在,同步狀態的圓點永遠不見。全檔唯一一處未閉合。
+- [x] **同時開兩個分頁會無聲吃掉資料** —— 沒有 `storage` 事件監聽,兩邊各自握著自己的
+  `cards` 陣列,後操作者整包覆寫,另一邊新增的卡片就消失了,而且沒有任何提示。
+  新增監聽:重載前先記住自己的 `pending`,重載後合併回去,再 `resetHistory(); render()`。
+- [x] **`pending` 在寫入成功前就被清空** —— `runSync` 原本先把 `APP_STATE.pending = []`
+  再 `return transport.write(...)`,寫入失敗時待同步清單已經空了 → 畫面顯示「已同步」,
+  但那筆改動從此不會再推上去。改為在 `write()` 的 `.then()` 裡只濾掉這次真的推上去的 id。
+- [x] **gist 的 `read()` 少 `cache: 'no-store'`** —— GitHub 對 `api.github.com/gists/{id}`
+  回 `Cache-Control: private, max-age=60`,60 秒內重複同步會讀到同一份舊 JSON,
+  而且完全沒有錯誤訊息(只覺得「怎麼按都沒動」)。raw_url 分支原本就有,這條漏了。
+
+### 二、體驗與穩定性(P1)
+
+- [x] **下拉選單每次渲染都重建** —— `updateTagFilter()` / `updateTypeFilter()` 每次
+  `render()` 都 `select.innerHTML = ...`。使用者正開著下拉在挑標籤,背景同步一觸發
+  就被強制關掉。新增 `syncSelectOptions()`:選項集合沒變就只設 `value`,變了才重建。
+- [x] **搜尋每按一鍵就整頁重繪** —— 輸入「數學練習」會在還原成「數」時就篩一次。
+  加 150ms debounce;`resetFilters()` 會先 `cancelPendingSearch()` 避免舊篩選回魂。
+- [x] **儲存空間滿了用 `alert()` 擋住畫面** —— 配額爆掉後每一次操作都跳一個阻塞彈窗,
+  使用者在能匯出備份之前就被彈窗淹沒。改為常駐橫幅(`#storageAlert`)＋一次性播報,
+  並在橫幅上直接放「匯出備份」按鈕。
+- [x] **Service Worker 的 `.catch(() => cached)`** —— `cached` 是 `undefined` 時
+  `respondWith(undefined)` 會丟 `TypeError`,該請求直接失敗。改為先判斷有無 `cached`,
+  都沒有時回一個 504 `Response`。
+- [x] **`sw.js` 版本號與 `CORE_ASSETS` 靠人記得改** —— 前者漏改使用者永遠拿舊快取,
+  後者漏列離線就缺檔,兩者都沒有任何症狀可循。新增 Gate 18.9(版本一致)與
+  CORE_ASSETS 逐檔涵蓋檢查。
+- [x] **點一張卡片就整頁重繪** —— 只為了加一個 `.selected` class 就 `render()`,
+  60 張卡時等於每次點擊都重建整個 DOM。改為 `setSelectedCard()` 只切換受影響的兩張卡
+  的 class 與 `aria-current`。
+- [x] **沒有 CSP** —— 補上 `default-src 'self'` 等指令。`style-src` 必須留 `'unsafe-inline'`
+  (進度條寬度是行內 style 插值),`connect-src` 只放行 `api.github.com` 與
+  `gist.githubusercontent.com`。**`frame-ancestors` 刻意不放在 meta**——它由 meta 送出時
+  會被瀏覽器忽略並印警告,看起來有設其實沒作用。
+- [x] **同步排程無條件啟動** —— 選「僅本機」時仍在跑 5 分鐘一次的 `setInterval`。
+  改為 `startSyncLoop()` 先看設定,`stopSyncLoop()` 供切回本機時呼叫。
+
+### 三、功能補齊(P2)
+
+- [x] **欄位內的手動排序** —— 原本只能決定「在哪一欄」,不能決定「在這一欄的第幾個」,
+  拖曳永遠插在最後。新增 `order` 欄位與 `placeCardInColumn()` / `nudgeCardInColumn()`:
+  拖曳時算出插入位置並畫出插入線(`.drop-before` / `.drop-after`),鍵盤用 `Alt+↑/↓` 等價操作。
+  排序本身也要跨裝置同步,所以 `cardContentSignature()` 把 `order` 算進去——
+  **但不能呼叫 `getCardOrder()`**,因為 `sync-test.js` 只載入 74/75/76 三支檔案。
+- [x] **衝突只能二選一** —— 兩邊都改了同一張卡時,原本只能「留本機」或「留遠端」,
+  另一個版本直接消失。新增「兩張都保留」:本機版留下,另一版複製成新卡片並在標題後加
+  「(另一台裝置的版本)」。**關鍵細節**:`trackChange` 把就地修改算成 `before.rev + 1`,
+  本機 rev=1、遠端 rev=7 時只會得到 2,下一輪同步又被蓋回。所以事後要再
+  `kept.rev = max(baseRev + 1, kept.rev)` 補齊。
+- [x] **保留期寫死 15 天** —— 改為 0／3／7／15／30／60／90,0 代表不自動清除。
+  設定放在「資料與同步」對話框(連同備份按鈕,因為那是同一件事:資料的壽命與去向)。
+- [x] **只能匯出 JSON** —— 加 CSV(給試算表)與 Markdown(貼進筆記)。CSV 有三個坑:
+  `﻿` BOM(否則 Excel 中文亂碼)、`=+-@` 開頭要前綴 `'`(公式注入)、
+  行尾用 `
+`。
+- [x] **今日焦點沒說要花多少時間** —— 焦點區直接寫「這 3 項共 2 小時 15 分」,
+  未估時的項目另計。搜尋關鍵字在卡片上以 `<mark>` 標出(先跳脫再標記,順序反了就是 XSS)。
+
+### 四、可維護性(P3)
+
+- [x] **純函式完全沒有單元測試** —— 新增 `dsh-orchestration/tests/unit-test.js`(95 項),
+  用 `vm` 直接載入模組餵資料,不開瀏覽器、不碰 `localStorage`。這是因為
+  `behaviour-test.js` 需要真實 Chromium,在受限環境 `spawn()` 直接 `EPERM`,
+  等於「最該被測的純邏輯在最需要測的地方跑不了」。涵蓋:跳脫、highlight、在地日期、
+  時數正規化、保留期、CSV/Markdown、備份還原、同步狀態文案、欄位排序、id 產生。
+- [x] **沒有 CI** —— 新增 `.github/workflows/ci.yml`,只跑不需要瀏覽器的三段
+  (`gates.sh` + `unit-test.js` + `sync-test.js`)。刻意不裝任何 npm 套件,
+  由 Gate 18.13 擋住「CI 偷偷引入依賴」與「workflow 漏跑某段」。
+- [x] **Gate 18.12:有測試檔但沒人跑** —— 新增測試檔卻忘了接進 `verify.sh`,
+  它會永遠是綠的(因為根本沒執行過)。這條同時檢查死引用(改名/刪檔後留下的路徑)。
+
+### 這輪刻意沒做
+
+- 不引入建置工具、不改 classic script 架構、不引入 `?.` / `??`(minSdk 24 的 WebView 不保證支援)。
+- 不改 `alert()` / `confirm()` 的使用(除了配額爆掉那條)——原生對話框在 PWA 與 APK 都可靠,
+  換成自製 modal 只增加風險。
+- 不動 `loadState()` 內剩餘的兩處 `alert()`:那是「存檔壞到無法解析」的極端路徑,
+  當下讓使用者知道比安靜好。
+
 ## 使用者情境:學生身分適配
 
 原本的看板是通用的「週間任務看板」,使用者身分是自由工作者。現在使用者是學生,同時要處理四類**性質完全不同**的事項,這也是先前通用看板幫不上忙的地方:
@@ -894,7 +987,7 @@ SyncEngine.run()
 - localStorage mock 測試
 - 基礎功能煙測(卡片 CRUD、狀態變更)
 
-### 實際落地的 18 個 Gate(138 項檢查)
+### 實際落地的 18 組 Gate(146 項檢查)
 
 | Gate | 內容 |
 | --- | --- |
@@ -1000,14 +1093,14 @@ SyncEngine.run()
 ## 交付形式
 
 - **模式**: git repository,推送到 `github.com/Spencer-F3D/my-check-note`(PUBLIC)
-- **版本**: `V1.2.1`,git tag `v1.2.1`(v1.2.0 是同步與 APK 的新增功能 → minor;
-  v1.2.1 是缺陷修正 → patch)
+- **版本**: `V1.3.0`,git tag `v1.3.0`(v1.2.0 是同步與 APK → minor;v1.2.1 是缺陷修正 → patch;
+  v1.3.0 是依審查建議的功能補齊與強化 → minor)
 - **產物**: `index.html` + `src/css/*` + `src/js/*` + `sw.js` + `manifest.webmanifest` +
   `android/` + `README.md` + `PLAN.md` + `dsh-orchestration/` + `dist/*.apk`
 - **使用方式**: 三種,都不需要伺服器
   1. 線上:`https://spencer-f3d.github.io/my-check-note/`(可「加到主畫面」變 PWA)
   2. 本機:直接雙擊 `index.html`
-  3. Android:`dist/my-check-note-1.2.1.apk` 側載安裝
+  3. Android:`dist/my-check-note-1.3.0.apk` 側載安裝
 - **測試**: `bash dsh-orchestration/verify.sh` 一鍵跑完全部階段
 
 ## 時程估計
@@ -1024,22 +1117,28 @@ SyncEngine.run()
 
 執行 `bash dsh-orchestration/verify.sh` 即可重現全部結果:
 
-- 靜態門禁:`dsh-orchestration/gates.sh`,18 個 Gate、138 項檢查,**pass=138 fail=0 skip=0 exit=0**
-- 同步合併:`dsh-orchestration/tests/sync-test.js`,67 項,**TOTAL 67 PASS 67 FAIL 0 / ALL_SYNC_PASS**
+- 靜態門禁:`dsh-orchestration/gates.sh`,18 組 Gate、146 項檢查,**pass=146 fail=0 skip=0 exit=0**
+- 純函式單元:`dsh-orchestration/tests/unit-test.js`,95 項,**TOTAL 95 PASS 95 FAIL 0 / ALL_UNIT_PASS**
+  （用 `vm` 直接載入模組,不開瀏覽器、不碰 `localStorage`,任何環境都能跑）
+- 同步合併:`dsh-orchestration/tests/sync-test.js`,71 項,**TOTAL 71 PASS 71 FAIL 0 / ALL_SYNC_PASS**
   （純函式,不需要瀏覽器,任何環境都能跑）
-- 行為測試:`dsh-orchestration/tests/behaviour-test.js`,119 項透過真實 Chromium(CDP)執行
+- 行為測試:`dsh-orchestration/tests/behaviour-test.js`,124 項透過真實 Chromium(CDP)執行
 - 無障礙與效能:`dsh-orchestration/tests/a11y-perf-test.js`,9 項 —— 涵蓋 WCAG AA 對比度、
   60 張卡片下的拖曳與鍵盤延遲、ARIA 角色與名稱標註
+- 響應式稽核:`dsh-orchestration/tools/rwd-audit.js`,12 種尺寸 + 4 種對話框幾何
 - 效能(60 張卡片實測):`render()` 3.4ms、輸入篩選 4.6ms、`updateStats()` 0.1ms、`moveCard()` 2.3ms、
   拖曳放下 2.7–3.6ms、鍵盤移動 0.2–0.3ms
 - 回應式:1440px 三欄並排、375px 與 390px 單欄垂直堆疊,皆無水平捲軸
 
-> **關於第 2~4 階段。** 這三支測試都要 `spawn()` 一個 Chromium。在 `spawn()` 被阻擋的環境
-> （會回 `Error: spawn EPERM`,連 `cmd.exe` 都開不起來）它們無法執行,`verify.sh` 會明確標成
-> **SKIPPED** 並印出原因,而不是記成 FAILED —— 否則永遠分不清是程式壞了還是機器不對。
-> 門禁與同步測試不受影響,仍會完整跑完並回報 exit 0。
+> **關於第 4~5 階段。** 這三支測試都要 `spawn()` 一個 Chromium。在 `spawn()` 被阻擋的環境
+> （會回 `Error: spawn EPERM`,連 `cmd.exe` 都開不起來）它們無法執行,`verify.sh` 會先探測一次,
+> 然後明確標成 **SKIPPED** 並印出原因,而不是記成 FAILED —— 否則永遠分不清是程式壞了還是機器不對。
+> 門禁、單元測試與同步測試不受影響,仍會完整跑完並回報 exit 0。
 > 上一版這三支測試在此環境回報的是 `FATAL: chrome did not expose a page`,那是 `spawn()` 失敗的
 > 下游症狀,不是頁面載入問題。
+>
+> 要留意 **SKIPPED 不等於測過**。版面、拖曳與對話框幾何只有真實瀏覽器算得出來,
+> CI 也刻意不跑這三段(見 AC-29);改動版面後仍應在本機跑一次完整的 `verify.sh`。
 
 ### 相對原始計劃的變更
 
@@ -1068,3 +1167,8 @@ SyncEngine.run()
 10. **v1.2.0 交付後的缺陷修正**(依使用者指示「修好全部的 bug」) —— 逐檔審查找出 11 個
     測試與文件都沒覆蓋到的實質缺陷,其中「編輯不會同步」與「同步狀態卡在同步中」直接影響
     同步功能的可用性。全部已修,並補上 19 項同步回歸測試與 2 項資料損壞測試。詳見 AC-28。
+11. **依審查建議全面強化並升為 v1.3.0**(依 m01012/m01228 指示) —— 修掉屬性插值的 XSS、
+    `index.html` 的標籤未閉合、多分頁互相覆寫、`pending` 提前清空、gist 讀取被 HTTP 快取;
+   補上欄位內手動排序(含 `Alt+↑/↓` 等價操作)、衝突「兩張都保留」、保留期可設定、
+   CSV/Markdown 匯出、今日焦點總量與搜尋高亮;並新增純函式單元測試(95 項)、
+   CI workflow 與兩道新門禁(18.12 / 18.13)。詳見 AC-29。

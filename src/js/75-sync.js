@@ -17,6 +17,10 @@
 let syncInFlight = false;
 let syncTimer = null;
 let syncListenersBound = false;
+// 週期性檢查的計時器。它必須能停掉:使用者把同步改回「僅本機」之後,
+// 留著一個每 5 分鐘叫一次 runSync 的 timer 雖然不會出錯(runSync 會在最前面
+// 就早退),但等於每天白跑 288 次,而且會讓「已關閉同步」這句話變成半真。
+let syncLoopTimer = null;
 
 // 退避:1s → 2s → 4s → … 上限 60s
 const SYNC_BACKOFF_BASE_MS = 1000;
@@ -128,6 +132,13 @@ function cardContentSignature(card) {
     card.type || '',
     card.subject || '',
     card.estimateMin || 0,
+    // 欄位內順序也要同步,否則兩台裝置看到的名次會不一樣。
+    // 這裡刻意不呼叫 getCardOrder():同步引擎必須能在只載入
+    // 74/75/76 這三支檔案的環境下獨立運作(sync-test.js 就是這樣跑的),
+    // 所以把「沒有 order 的舊卡退回 createdAt」的規則就地寫一次。
+    (typeof card.order === 'number' && isFinite(card.order))
+      ? card.order
+      : (card.createdAt || 0),
     card.registered === true,
     card.completedAt === undefined ? null : card.completedAt,
     (card.subtasks || []).map(s => [s.id, s.title, Boolean(s.done)])
@@ -248,11 +259,22 @@ function runSync(options) {
       .then(remoteSnapshot => {
         // 遠端不存在(第一次同步)→ 直接把本機推上去,不必合併
         if (!remoteSnapshot) {
-          return transport.write(localSnapshot).then(() => ({
-            merged: null,
-            pushedOnly: true,
-            changed: false
-          }));
+          const pushedAll = Array.isArray(APP_STATE.pending)
+            ? APP_STATE.pending.slice()
+            : [];
+          return transport.write(localSnapshot).then(() => {
+            // 同樣等寫入成功才清,理由見下面合併分支的說明
+            if (APP_STATE.pending && pushedAll.length > 0) {
+              APP_STATE.pending = APP_STATE.pending.filter(
+                id => pushedAll.indexOf(id) === -1
+              );
+            }
+            return {
+              merged: null,
+              pushedOnly: true,
+              changed: false
+            };
+          });
         }
 
         const merged = mergeSnapshots(
@@ -276,15 +298,29 @@ function runSync(options) {
           APP_STATE.conflicts = kept.concat(merged.conflicts);
         }
 
-        // 合併結果已同時包含兩邊,待同步清單可以清空
-        APP_STATE.pending = [];
+        // 待同步清單不能在這裡就清空。
+        // 這裡只是「準備要推送」,若 write 失敗(斷線、token 過期、速率限制),
+        // 清單已空 → 狀態列顯示「已同步」、重試也帶不到任何變更,
+        // 使用者看到的是「明明按了同步,另一台卻沒動」。
+        // 正確做法:先記下這一批要推的 id,等 write 真的成功才從清單移除。
+        const pushedPending = Array.isArray(APP_STATE.pending)
+          ? APP_STATE.pending.slice()
+          : [];
 
         // 把合併後的完整狀態寫回遠端,讓對方下次拿到的是最終結果
-        return transport.write(buildLocalSnapshot()).then(() => ({
-          merged: merged,
-          changed: changed,
-          pushedOnly: false
-        }));
+        return transport.write(buildLocalSnapshot()).then(() => {
+          // 只移除「這一批實際推上去的」,保留寫入期間新產生的變更
+          if (pushedPending.length > 0 && Array.isArray(APP_STATE.pending)) {
+            APP_STATE.pending = APP_STATE.pending.filter(
+              id => pushedPending.indexOf(id) === -1
+            );
+          }
+          return {
+            merged: merged,
+            changed: changed,
+            pushedOnly: false
+          };
+        });
       })
       .then(result => {
         // 成功:更新基準點、清掉重試計數
@@ -347,29 +383,59 @@ function scheduleSyncRetry() {
 }
 
 
+// 同步是否「有開啟」。僅本機(local)時整個排程都不該運作。
+function isSyncLoopEnabled() {
+  return loadSyncConfig().transport !== 'local';
+}
+
+
+// 週期性檢查的內容。拉成具名函式,停止與重啟時才好比較與除錯。
+function syncLoopTick() {
+  if (document.hidden) return;
+  runSync();
+}
+
+
+// 啟動(或依目前設定重新評估)同步排程。
+// 每次呼叫都是幂等的:已啟動不會重複綁監聽,設定關掉時會把計時器停掉。
 function startSyncLoop() {
-  if (syncListenersBound) return;
-  syncListenersBound = true;
+  if (!isSyncLoopEnabled()) {
+    stopSyncLoop();
+    return;
+  }
 
-  // 恢復連線 → 立刻試一次
-  window.addEventListener('online', () => {
-    updateSyncUI({});
-    runSync();
-  });
-  // 失去連線 → 只更新狀態,不發請求
-  window.addEventListener('offline', () => {
-    updateSyncUI({});
-  });
-  // 回到前景 → 有機會就同步(手機切回來是最常見的時機)
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) runSync();
-  });
+  if (!syncListenersBound) {
+    syncListenersBound = true;
 
-  // 週期性輕量檢查
-  setInterval(() => {
-    if (document.hidden) return;
-    runSync();
-  }, SYNC_POLL_MS);
+    // 恢復連線 → 立刻試一次
+    window.addEventListener('online', () => {
+      updateSyncUI({});
+      runSync();
+    });
+    // 失去連線 → 只更新狀態,不發請求
+    window.addEventListener('offline', () => {
+      updateSyncUI({});
+    });
+    // 回到前景 → 有機會就同步(手機切回來是最常見的時機)
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) runSync();
+    });
+  }
+
+  if (!syncLoopTimer) {
+    syncLoopTimer = setInterval(syncLoopTick, SYNC_POLL_MS);
+  }
+}
+
+
+// 停止週期性檢查。事件監聽刻意不拆:它們是被動的,而且
+// online / visibilitychange 進來時 runSync 自己也會判斷設定,
+// 留著反而讓「之後又把同步打開」不必重新綁一次。
+function stopSyncLoop() {
+  if (syncLoopTimer) {
+    clearInterval(syncLoopTimer);
+    syncLoopTimer = null;
+  }
 }
 
 

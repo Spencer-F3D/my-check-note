@@ -44,38 +44,162 @@ function buildBackupPayload() {
 }
 
 
-// 檔名帶日期,讓使用者一眼知道是哪一天的備份
-function buildBackupFileName() {
+// 共用的下載流程。三種匯出格式都走這裡,避免各寫一次 a.click()。
+function downloadText(text, fileName, mime) {
+  const blob = new Blob([text], { type: mime });
+  const url = URL.createObjectURL(blob);
+
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+
+  // 立即釋放,否則 Blob 會一直佔著記憶體
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+
+// 檔名主體:帶日期時間,讓使用者一眼知道是哪一天的備份
+function buildFileStamp() {
   const now = new Date();
-  const stamp = now.getFullYear() +
+  return now.getFullYear() +
     String(now.getMonth() + 1).padStart(2, '0') +
     String(now.getDate()).padStart(2, '0') + '-' +
     String(now.getHours()).padStart(2, '0') +
     String(now.getMinutes()).padStart(2, '0');
-  return 'my-check-note-' + stamp + '.json';
 }
 
 
 function handleExport() {
   try {
     const json = JSON.stringify(buildBackupPayload(), null, 2);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = buildBackupFileName();
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
-    // 立即釋放,否則 Blob 會一直佔著記憶體
-    setTimeout(() => URL.revokeObjectURL(url), 0);
-
+    downloadText(json, 'my-check-note-' + buildFileStamp() + '.json', 'application/json');
     announce('已匯出 ' + APP_STATE.cards.length + ' 張卡片');
   } catch (e) {
     console.error('匯出失敗:', e);
     announce('匯出失敗:' + e.message);
+  }
+}
+
+
+// ==================== CSV / Markdown ====================
+// 為什麼要有這兩種:JSON 是「完整備份」,只有本程式讀得懂。
+// 要交作業清單給老師、貼進群組、或丟進 Excel 排時間時,
+// 使用者需要的是能直接被其他工具打開的格式。
+// 這兩種是「給人看的匯出」,不保證能還原——所以要跟 JSON 分開講清楚。
+
+function csvCell(value) {
+  const text = value == null ? '' : String(value);
+  // 開頭的 = + - @ 會被 Excel 當成公式執行。卡片標題是使用者輸入的,
+  // 不處理就等於讓一個標題變成試算表公式。前面補一個單引號是最通行的做法。
+  const safe = /^[=+\-@]/.test(text) ? "'" + text : text;
+  // 含逗號、引號、換行時必須用引號包起來,內部引號加倍
+  if (/[",\r\n']/.test(safe)) {
+    return '"' + safe.replace(/"/g, '""') + '"';
+  }
+  return safe;
+}
+
+
+function buildCsvText() {
+  const header = [
+    '狀態', '類型', '標題', '科目', '優先順序', '截止日期',
+    '預估時數', '標籤', '子任務完成數', '子任務總數', '建立時間', '完成時間'
+  ];
+
+  const rows = APP_STATE.cards.map(card => {
+    const subtasks = Array.isArray(card.subtasks) ? card.subtasks : [];
+    return [
+      STATUS_LABELS[card.status] || card.status,
+      (TASK_TYPES[card.type] || TASK_TYPES[TYPE_FALLBACK]).label,
+      card.title,
+      card.subject || '',
+      PRIORITY_LABELS[card.priority] || '',
+      card.dueDate || '',
+      card.estimateMin > 0 ? formatMinutes(card.estimateMin) : '',
+      (card.tags || []).join(' '),
+      subtasks.filter(s => s && s.done).length,
+      subtasks.length,
+      formatLocalDate(card.createdAt),
+      formatLocalDate(card.completedAt)
+    ].map(csvCell).join(',');
+  });
+
+  // BOM 是必要的:Excel 沒有它會把中文讀成亂碼,
+  // 而「匯出的 CSV 打開全是亂碼」是使用者最常回報的問題。
+  return '\ufeff' + [header.map(csvCell).join(',')].concat(rows).join('\r\n');
+}
+
+
+function buildMarkdownText() {
+  const lines = [];
+  lines.push('# 學生任務看板');
+  lines.push('');
+  lines.push('匯出時間:' + new Date().toLocaleString('zh-TW'));
+  lines.push('共 ' + APP_STATE.cards.length + ' 張卡片');
+  lines.push('');
+
+  STATUS_ORDER.forEach(status => {
+    const cards = APP_STATE.cards.filter(card => card.status === status);
+    if (cards.length === 0) return;
+
+    lines.push('## ' + STATUS_LABELS[status] + '(' + cards.length + ')');
+    lines.push('');
+
+    cards.forEach(card => {
+      // 標題用清單項目,- [x] / - [ ] 讓完成狀態在 Markdown 預覽裡就看得出來
+      const box = status === 'done' ? 'x' : ' ';
+      const typeLabel = (TASK_TYPES[card.type] || TASK_TYPES[TYPE_FALLBACK]).label;
+      const meta = [typeLabel];
+      if (card.subject) meta.push(card.subject);
+      if (card.dueDate) meta.push('截止 ' + card.dueDate);
+      if (card.priority === 'high') meta.push('高優先');
+      if (card.estimateMin > 0) meta.push('預估 ' + formatMinutes(card.estimateMin));
+
+      lines.push('- [' + box + '] **' + card.title + '** — ' + meta.join(' · '));
+
+      const subtasks = Array.isArray(card.subtasks) ? card.subtasks : [];
+      subtasks.forEach(sub => {
+        lines.push('  - [' + (sub.done ? 'x' : ' ') + '] ' + sub.title);
+      });
+
+      if (card.notes) {
+        // 多行備註要縮排,否則第二行之後會跳出清單結構
+        card.notes.split(/\r?\n/).forEach(line => {
+          lines.push('  > ' + line);
+        });
+      }
+    });
+
+    lines.push('');
+  });
+
+  return lines.join('\n');
+}
+
+
+function handleExportCsv() {
+  try {
+    downloadText(buildCsvText(), 'my-check-note-' + buildFileStamp() + '.csv',
+      'text/csv;charset=utf-8');
+    announce('已匯出 CSV(' + APP_STATE.cards.length + ' 張卡片)');
+  } catch (e) {
+    console.error('CSV 匯出失敗:', e);
+    announce('CSV 匯出失敗:' + e.message);
+  }
+}
+
+
+function handleExportMarkdown() {
+  try {
+    downloadText(buildMarkdownText(), 'my-check-note-' + buildFileStamp() + '.md',
+      'text/markdown;charset=utf-8');
+    announce('已匯出 Markdown(' + APP_STATE.cards.length + ' 張卡片)');
+  } catch (e) {
+    console.error('Markdown 匯出失敗:', e);
+    announce('Markdown 匯出失敗:' + e.message);
   }
 }
 

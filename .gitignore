@@ -38,3 +38,6 @@ android/build/
 android/assets/
 android/debug.keystore
 *.apk
+
+# 不屬於本專案的文件(誤放在專案根目錄的其他專案報告)
+LabelBuddyAI_*.md

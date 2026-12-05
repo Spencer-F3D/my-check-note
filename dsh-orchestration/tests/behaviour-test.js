@@ -808,24 +808,38 @@ async function main() {
     && resetObj.expandedAfter === 0, resetOnRender);
 
   // --- 17u menu works while a filter is active
-  const filtered = await evaluate(`
+  // 搜尋有 150ms debounce(連續輸入合併成一次重繪),所以每次改完關鍵字
+  // 都要等重繪落地再讀 DOM,不能在同一個同步區塊裡立刻量。
+  await evaluate(`
     (()=>{
       const input = document.getElementById('searchBox');
       input.value = 'zzzz-no-match';
       input.dispatchEvent(new Event('input',{bubbles:true}));
-      const none = document.querySelectorAll('.card').length;
+    })()`);
+  await sleep(260);
+  const filteredNone = await evaluate(`document.querySelectorAll('.card').length`);
+
+  await evaluate(`
+    (()=>{
+      const input = document.getElementById('searchBox');
       input.value = '';
       input.dispatchEvent(new Event('input',{bubbles:true}));
+    })()`);
+  await sleep(260);
+  const filteredInfo = await evaluate(`
+    (()=>{
       const some = document.querySelectorAll('.card').length;
       const card = document.querySelector('.card');
       card.querySelector('.card-menu-btn').click();
       const canOpen = card.querySelector('.card-menu').hidden === false;
       card.querySelector('.card-menu-btn').click();
-      return JSON.stringify({none, some, canOpen});
+      return JSON.stringify({some, canOpen});
     })()`);
-  const filteredObj = JSON.parse(filtered);
+  const filteredObj = JSON.parse(filteredInfo);
+  filteredObj.none = filteredNone;
   check('menu still works after filtering',
-    filteredObj.none === 0 && filteredObj.some > 0 && filteredObj.canOpen === true, filtered);
+    filteredObj.none === 0 && filteredObj.some > 0 && filteredObj.canOpen === true,
+    JSON.stringify(filteredObj));
 
   // --- 17v menu item count is exactly 9 and stable across renders
   const stability = await evaluate(`
@@ -1711,6 +1725,74 @@ async function main() {
   check('復原到含過期完成卡片的快照時, 該卡片也不會重新出現在看板',
     undoObj.undone === true && undoObj.hasExpired === false &&
     undoObj.renderedExpired === 0, undoGuard);
+
+  // =================================================== 20b. 欄位內手動排序
+
+  const orderObj = JSON.parse(await evaluate(`(() => {
+    localStorage.clear();
+    APP_STATE.cards = [];
+    ['A', 'B', 'C'].forEach(t => createCard({ title: t }));
+    render();
+    const titles = () => Array.from(document.querySelectorAll('#list-todo .card'))
+      .map(el => el.querySelector('.card-title').textContent);
+    const initial = titles();
+
+    // 鍵盤路徑:Alt+↓ 把第一張往後推一位
+    const first = document.querySelector('#list-todo .card');
+    first.focus();
+    first.dispatchEvent(new KeyboardEvent('keydown', {
+      key: 'ArrowDown', altKey: true, bubbles: true, cancelable: true
+    }));
+    const afterNudge = titles();
+
+    // 邊界:已經在最後一張時再往下推,順序不變且要有提示
+    const ids = APP_STATE.cards.map(c => c.id);
+    const last = ids.filter(id => {
+      const c = APP_STATE.cards.find(x => x.id === id);
+      return c && c.status === 'todo';
+    }).sort((a, b) => {
+      const ca = APP_STATE.cards.find(x => x.id === a);
+      const cb = APP_STATE.cards.find(x => x.id === b);
+      return ca.order - cb.order;
+    }).pop();
+    const movedAtEdge = nudgeCardInColumn(last, 1);
+    const afterEdge = titles();
+
+    // 跨欄拖曳時插入中段
+    const todoIds = Array.from(document.querySelectorAll('#list-todo .card'))
+      .map(el => el.dataset.cardId);
+    moveCard(todoIds[todoIds.length - 1], 'inProgress');
+    moveCard(APP_STATE.cards.find(c => c.status === 'inProgress').id, 'todo', 0);
+    render();
+    const afterCross = titles();
+
+    // order 一律是整數且該欄內不重複
+    const todoOrders = APP_STATE.cards.filter(c => c.status === 'todo')
+      .map(c => c.order).sort((a, b) => a - b);
+    const ordersClean = todoOrders.every((v, i) => Number.isInteger(v) && (i === 0 || v > todoOrders[i - 1]));
+
+    return JSON.stringify({
+      initial: initial, afterNudge: afterNudge, afterEdge: afterEdge,
+      afterCross: afterCross, edgeBlocked: movedAtEdge === false,
+      ordersClean: ordersClean
+    });
+  })()`));
+
+  check('新卡片依建立順序排在最下方',
+    JSON.stringify(orderObj.initial) === JSON.stringify(['A', 'B', 'C']),
+    JSON.stringify(orderObj.initial));
+  check('Alt+↓ 會把卡片往後推一位',
+    JSON.stringify(orderObj.afterNudge) === JSON.stringify(['B', 'A', 'C']),
+    JSON.stringify(orderObj.afterNudge));
+  check('已在最後一張時不再往下移動',
+    orderObj.edgeBlocked === true &&
+    JSON.stringify(orderObj.afterEdge) === JSON.stringify(['B', 'A', 'C']),
+    JSON.stringify(orderObj.afterEdge));
+  check('跨欄再移回來可以指定插入到最前面',
+    JSON.stringify(orderObj.afterCross) === JSON.stringify(['C', 'B', 'A']),
+    JSON.stringify(orderObj.afterCross));
+  check('排序後 order 為整數且遞增', orderObj.ordersClean === true,
+    orderObj.ordersClean);
 
   // ---------------------------------------------------------------- reset for the error check
   await evaluate(`localStorage.clear()`);

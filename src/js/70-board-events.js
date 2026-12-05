@@ -46,6 +46,7 @@ function handleDragStart(e) {
   draggedCard = cardEl;
   cardEl.classList.add('dragging');
   APP_STATE.selectedCardId = cardEl.dataset.cardId;
+  cardEl.classList.add('selected');
 
   if (e.dataTransfer) {
     e.dataTransfer.effectAllowed = 'move';
@@ -57,6 +58,7 @@ function handleDragEnd() {
   if (draggedCard) draggedCard.classList.remove('dragging');
   draggedCard = null;
   clearDragOver();
+  clearDropMarker();
 }
 
 function clearDragOver() {
@@ -64,6 +66,54 @@ function clearDragOver() {
     el.classList.remove('drag-over');
   });
 }
+
+// 依游標在「卡片中線」的上下方,算出放開後會插入第幾位。
+// 拖曳中的卡片仍在 DOM 裡,若它原本就在這個位置之前,插入點要往前扣一位,
+// 否則「往下拖一格」會被算成原地不動。
+function dropIndexFromEvent(list, e) {
+  const cards = Array.from(list.querySelectorAll('.card'));
+  const y = e.clientY;
+  let index = cards.length;
+
+  for (let i = 0; i < cards.length; i++) {
+    const rect = cards[i].getBoundingClientRect();
+    if (y < rect.top + rect.height / 2) {
+      index = i;
+      break;
+    }
+  }
+
+  const draggedIndex = cards.indexOf(draggedCard);
+  if (draggedIndex !== -1 && draggedIndex < index) index -= 1;
+  return index;
+}
+
+
+function showDropMarker(list, index) {
+  clearDropMarker();
+  const cards = Array.from(list.querySelectorAll('.card:not(.dragging)'));
+  if (!cards.length) {
+    list.classList.add('drop-into-empty');
+    return;
+  }
+  if (index >= cards.length) {
+    cards[cards.length - 1].classList.add('drop-after');
+  } else {
+    cards[index].classList.add('drop-before');
+  }
+}
+
+
+function clearDropMarker() {
+  document.querySelectorAll('.card.drop-before, .card.drop-after').forEach(el => {
+    el.classList.remove('drop-before');
+    el.classList.remove('drop-after');
+  });
+  document.querySelectorAll('.card-list.drop-into-empty').forEach(el => {
+    el.classList.remove('drop-into-empty');
+  });
+}
+
 
 function handleDragOver(e) {
   const list = listFromEvent(e);
@@ -76,6 +126,9 @@ function handleDragOver(e) {
     clearDragOver();
     list.classList.add('drag-over');
   }
+
+  // 即時顯示「會插在哪裡」,不然同欄位內拖曳完全看不出效果
+  showDropMarker(list, dropIndexFromEvent(list, e));
 }
 
 function handleDragLeave(e) {
@@ -84,6 +137,7 @@ function handleDragLeave(e) {
   // 只有真的離開整個清單時才取消高亮(在卡片之間移動會不斷觸發 dragleave)
   if (e.relatedTarget && list.contains(e.relatedTarget)) return;
   list.classList.remove('drag-over');
+  clearDropMarker();
 }
 
 function handleDrop(e) {
@@ -94,12 +148,14 @@ function handleDrop(e) {
 
   const targetStatus = list.dataset.status;
   const cardId = draggedCard.dataset.cardId;
+  const dropIndex = dropIndexFromEvent(list, e);
 
   list.classList.remove('drag-over');
+  clearDropMarker();
   draggedCard.classList.remove('dragging');
   draggedCard = null;
 
-  moveCard(cardId, targetStatus);
+  moveCard(cardId, targetStatus, dropIndex);
 }
 
 
@@ -149,9 +205,10 @@ function handleBoardClick(e) {
   closeAllCardMenus();
 
   const cardId = cardEl.dataset.cardId;
-  APP_STATE.selectedCardId = cardId;
-  render();
-  // render() 已重建 DOM,舊節點是孤兒,必須重新查詢後才有辦法把焦點放回去
+  // 只切換選取狀態,不重繪。
+  // 選取在畫面上只是一個 class;整頁重繪會把剛展開的選單關掉、
+  // 讓滑鼠底下的節點消失,而且對螢幕報讀器是一次無謂的內容變動。
+  setSelectedCard(cardId);
   focusCard(cardId);
 }
 
@@ -226,6 +283,16 @@ function handleBoardKeydown(e) {
       return;
     }
     if (moveCard(cardId, STATUS_ORDER[next])) {
+      focusCard(cardId);
+    }
+    return;
+  }
+
+  // Alt + ↑/↓(Ctrl 亦可):在同一個欄位內上下移動一位。
+  // 滑鼠可以拖曳排序,鍵盤也必須有等價操作。
+  if ((e.altKey || e.ctrlKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    e.preventDefault();
+    if (nudgeCardInColumn(cardId, e.key === 'ArrowUp' ? -1 : 1)) {
       focusCard(cardId);
     }
     return;

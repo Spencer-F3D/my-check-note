@@ -6,9 +6,29 @@
 
 
 // ==================== 篩選 ====================
+// 搜尋框每按一鍵都重新過濾一次。卡片多時,每個按鍵都要重建整份 DOM,
+// 在較慢的手機上會讓輸入感變得黏滯,而且中間態(打到一半的關鍵字)本來
+// 就不需要立刻反映。這裡用一個短延遲把連續輸入合併成一次重繪;
+// 清空或貼上這種「一次到位」的變更仍然會很快反映。
+const SEARCH_DEBOUNCE_MS = 150;
+let searchTimer = null;
+
 function handleSearchChange(e) {
   APP_STATE.filters.search = e.target.value.trim();
-  render();
+  if (searchTimer) clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    searchTimer = null;
+    render();
+  }, SEARCH_DEBOUNCE_MS);
+}
+
+// 篩選條件被程式改掉時(清除篩選、匯入備份),要取消尚未執行的重繪,
+// 否則舊的計時器會在狀態已變之後又重繪一次。
+function cancelPendingSearch() {
+  if (searchTimer) {
+    clearTimeout(searchTimer);
+    searchTimer = null;
+  }
 }
 
 function handlePriorityFilterChange(e) {
@@ -27,6 +47,7 @@ function handleTypeFilterChange(e) {
 }
 
 function resetFilters() {
+  cancelPendingSearch();
   APP_STATE.filters.search = '';
   APP_STATE.filters.priority = '';
   APP_STATE.filters.tag = '';

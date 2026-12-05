@@ -75,7 +75,7 @@ CONFIG_JS="$PROJECT_ROOT/src/js/00-config.js"
 MIN_SDK=24
 TARGET_SDK=35
 PACKAGE_NAME="io.github.spencerf3d.mychecknote"
-FALLBACK_VERSION="1.2.1"
+FALLBACK_VERSION="1.3.0"
 
 # ==================== 輸出輔助 ====================
 

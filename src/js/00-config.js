@@ -6,7 +6,7 @@
 
 // 版本號的單一來源。index.html 頁尾、README.md 與 git tag 必須與此一致,
 // 由 Gate 18 交叉比對;改版時只要改這一行,再同步文件與 tag。
-const APP_VERSION = '1.2.1';
+const APP_VERSION = '1.3.0';
 
 
 // ==================== 狀態管理 ====================
@@ -41,7 +41,12 @@ const APP_STATE = {
   // 最近一次同步失敗的原因
   syncError: null,
   // 退避狀態
-  retry: { attempts: 0, nextRetryAt: null }
+  retry: { attempts: 0, nextRetryAt: null },
+
+  // 完成卡片保留幾天。0 代表不自動清除。
+  // 這裡寫字面值 15 而不是引用 RETENTION_DONE_DAYS:那個常數宣告在檔案較後面,
+  // 物件初始化時它還在 TDZ(暫時死區)裡,引用會直接拋錯。
+  retentionDays: 15
 };
 
 const STATUS_ORDER = ['todo', 'inProgress', 'done'];
@@ -82,10 +87,17 @@ const WORKLOAD_WARN_MIN = 20 * 60;
 const FOCUS_LIMIT = 3;
 
 
-// 完成卡片保留期:進入「完成」滿 15 天後自動移除
+// 完成卡片保留期的預設值:進入「完成」滿 15 天後自動移除。
+// 使用者可以在同步設定裡改成 7/30/60 天或「不自動清除」,
+// 所以實際生效的天數一律走 getRetentionDays(),不要直接讀這個常數。
 const RETENTION_DONE_DAYS = 15;
 
 const RETENTION_DONE_MS = RETENTION_DONE_DAYS * 86400000;
+
+// 可選的保留期(天)。0 = 不自動清除。
+// 刻意用固定選項而不是讓使用者填任意數字:太短會讓「完成」欄
+// 頻繁清空(使用者會覺得資料消失),太長則失去這個功能的意義。
+const RETENTION_OPTIONS = [0, 3, 7, 15, 30, 60, 90];
 
 // 頁面長時間開啟時,每分鐘檢查一次是否有卡片到期
 const PURGE_INTERVAL_MS = 60 * 1000;

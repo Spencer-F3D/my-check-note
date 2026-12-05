@@ -11,7 +11,11 @@
  * 使用者永遠看不到更新。activate 時順手清掉所有舊快取。
  */
 
-const APP_VERSION_FOR_CACHE = 'v1.2.1';
+// 這個版本號必須與 src/js/00-config.js 的 APP_VERSION 一致。
+// 它是 Service Worker 的更新觸發點:只要這裡沒改,使用者的快取就不會換,
+// 改了程式也看不到新版本。比對由 dsh-orchestration/gates.sh 的 Gate 把關,
+// 不靠人工記得同步兩處。
+const APP_VERSION_FOR_CACHE = 'v1.3.0';
 const CACHE_NAME = 'my-check-note-' + APP_VERSION_FOR_CACHE;
 
 // 首次安裝就要有的核心檔案。少列一個,離線時就會缺那一塊。
@@ -94,10 +98,26 @@ self.addEventListener('fetch', event => {
           caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
         }
         return response;
-      }).catch(() => cached);
+      });
 
-      // 有快取就先回,背景更新;沒有就等網路
-      return cached || network;
+      if (cached) {
+        // 有用快取就先回,背景更新;背景失敗不影響這次回應
+        network.catch(() => { /* 背景更新失敗無妨,下次再試 */ });
+        return cached;
+      }
+
+      // 沒有快取 → 只能等網路。離線且沒快取時必須回一個明確的錯誤回應:
+      // 原本寫 `catch(() => cached)` 會回 undefined,而 respondWith(undefined)
+      // 會讓瀏覽器丟出「Failed to convert value to 'Response'」的 TypeError,
+      // 主控台上完全看不出真正原因是「離線且這個檔沒被快取」。
+      return network.catch(() => new Response(
+        '離線且這個檔案沒有快取: ' + request.url,
+        {
+          status: 504,
+          statusText: 'Offline',
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' }
+        }
+      ));
     })
   );
 });

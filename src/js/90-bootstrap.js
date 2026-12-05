@@ -87,8 +87,7 @@ function init() {
     const item = e.target.closest('.focus-item');
     if (!item) return;
     const cardId = item.dataset.focusCardId;
-    APP_STATE.selectedCardId = cardId;
-    render();
+    setSelectedCard(cardId);
     focusCard(cardId);
     announce('已跳到卡片');
   });
@@ -96,6 +95,16 @@ function init() {
   const wipInput = on('wipLimitInput', 'change', handleWipLimitChange);
   if (wipInput) wipInput.addEventListener('blur', handleWipLimitChange);
 
+  // 儲存失敗提示的兩個動作:一個給出路(匯出),一個只是收起橫幅。
+  on('storageAlertExportBtn', 'click', () => {
+    handleExport();
+  });
+  on('storageAlertCloseBtn', 'click', () => {
+    syncStorageFailureBanner('');
+  });
+
+  on('exportCsvBtn', 'click', handleExportCsv);
+  on('exportMarkdownBtn', 'click', handleExportMarkdown);
   on('undoBtn', 'click', undo);
   on('clearBtn', 'click', handleClearData);
 
@@ -154,6 +163,7 @@ function init() {
       if (!cardId) return;
       if (btn.classList.contains('conflict-keep-local')) resolveConflict(cardId, 'local');
       if (btn.classList.contains('conflict-keep-remote')) resolveConflict(cardId, 'remote');
+      if (btn.classList.contains('conflict-keep-both')) resolveConflict(cardId, 'both');
     });
   }
 
@@ -258,6 +268,50 @@ function init() {
   setInterval(() => { purgeExpiredDoneCards(); }, PURGE_INTERVAL_MS);
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) purgeExpiredDoneCards();
+  });
+
+  // ---- 跨分頁同步 ----
+  // 沒有這段的話,兩個分頁同時開著就是「後寫入者全贏」:
+  // A 分頁新增一張卡,B 分頁完全不知道,接著 B 做任何操作就拿它那份
+  // 舊的 cards 整包寫回去 —— A 剛新增的卡片無聲消失,也沒有任何提示。
+  // 這在桌面版很容易踩到(開兩個視窗、或一個視窗一個 PWA)。
+  //
+  // storage 事件只會在其他分頁寫入時觸發(同一個分頁自己寫不會通知自己),
+  // 所以不會形成迴圈。收到之後重新載入狀態再重繪。
+  window.addEventListener('storage', e => {
+    // key 為 null 代表整個 localStorage 被清掉(clear())
+    if (e.key !== null && e.key !== STORAGE_KEY) return;
+
+    // 本機若有尚未推送的變更,直接整份覆蓋會把它們蓋掉。
+    // 這種情況保底做法是先把自己存回去…但那又會蓋掉對方的變更。
+    // 正確的解法是交給同步機制合併:重載基準、保留 pending,
+    // 下一次 runSync 會用 mergeSnapshots 把兩邊併起來。
+    const hadPending = (APP_STATE.pending || []).length > 0;
+    const previousPending = (APP_STATE.pending || []).slice();
+
+    if (!loadState()) {
+      // 對方寫了壞資料 → 保持現狀,不要跟著壞掉
+      return;
+    }
+
+    if (hadPending) {
+      // loadState 會用對方的 pending 覆蓋,這裡把自己的補回去,
+      // 否則「還沒推上去的變更」會被對方那份比較舊的清單取代。
+      const merged = previousPending.slice();
+      (APP_STATE.pending || []).forEach(id => {
+        if (merged.indexOf(id) === -1) merged.push(id);
+      });
+      APP_STATE.pending = merged;
+    }
+
+    // 歷史快照是「這個分頁自己的操作軌跡」,外部變更進來後原本的快照
+    // 已與現況不符,直接復原會把對方的資料整批洗掉,所以重設。
+    resetHistory();
+    render();
+    updateSyncUI({});
+    announce(hadPending
+      ? '另一個分頁更新了資料,已重新載入;本機未同步的變更保留'
+      : '另一個分頁更新了資料,已重新載入');
   });
 
   // ---- Service Worker ----

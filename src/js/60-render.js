@@ -17,6 +17,7 @@ function renderCard(card) {
 
   if (APP_STATE.selectedCardId === card.id) {
     div.classList.add('selected');
+    div.setAttribute('aria-current', 'true');
   }
 
   let dueDateHtml = '';
@@ -37,7 +38,9 @@ function renderCard(card) {
 
   let notesHtml = '';
   if (card.notes) {
-    notesHtml = '<div class="card-notes">' + escapeHtml(card.notes) + '</div>';
+    // 備註也可能命中搜尋關鍵字,同樣標出來
+    notesHtml = '<div class="card-notes">' +
+      highlightMatch(card.notes, APP_STATE.filters.search) + '</div>';
   }
 
   // ---- 學生情境:類型徽章(圖示 + 文字)、科目、相對期限、預估時間 ----
@@ -153,7 +156,7 @@ function renderCard(card) {
   );
 
   div.innerHTML =
-    '<div class="card-title">' + escapeHtml(card.title) + '</div>' +
+    '<div class="card-title">' + highlightMatch(card.title, APP_STATE.filters.search) + '</div>' +
     notesHtml +
     '<div class="card-meta">' +
       typeBadgeHtml +
@@ -206,7 +209,11 @@ function render() {
     const countEl = document.getElementById('count-' + status);
     if (!list) return;
 
-    const visible = filtered.filter(c => c.status === status);
+    // 同一欄內的順序由 card.order 決定(拖曳/鍵盤調整的結果),
+    // 篩選只影響「出現哪些卡」,不影響它們之間的相對順序。
+    const visible = filtered
+      .filter(c => c.status === status)
+      .sort(compareCardOrder);
     list.innerHTML = '';
 
     if (visible.length === 0) {
@@ -280,18 +287,42 @@ function updateTagFilter() {
     (card.tags || []).forEach(tag => allTags.add(tag));
   });
 
-  const select = document.getElementById('tagFilter');
-  if (!select) return;
-
-  select.innerHTML = '<option value="">所有標籤</option>';
+  const options = [{ value: '', label: '所有標籤' }];
   Array.from(allTags).sort().forEach(tag => {
-    const option = document.createElement('option');
-    option.value = tag;
-    option.textContent = tag;
-    select.appendChild(option);
+    options.push({ value: tag, label: tag });
   });
 
-  select.value = APP_STATE.filters.tag;
+  syncSelectOptions(
+    document.getElementById('tagFilter'),
+    options,
+    APP_STATE.filters.tag
+  );
+}
+
+// 選取一張卡片。
+//
+// 原本的寫法是 `APP_STATE.selectedCardId = id; render(); focusCard(id);`。
+// 但「選取」在畫面上只是一個 .selected class,為了加上這個 class 而整頁重繪,
+// 代價是:所有卡片節點重建、展開中的選單被關掉、滑鼠位置下的元素消失、
+// 螢幕報讀器被整份內容變動打斷,而且還要再查一次 DOM 才能把焦點放回去。
+// 這裡只切換 class,不重建任何節點。
+function setSelectedCard(cardId) {
+  const next = cardId || null;
+  if (APP_STATE.selectedCardId === next) return;
+  APP_STATE.selectedCardId = next;
+
+  const cards = document.querySelectorAll('.board .card');
+  for (let i = 0; i < cards.length; i++) {
+    const isSelected = cards[i].dataset.cardId === next;
+    cards[i].classList.toggle('selected', isSelected);
+    // role=listitem 沒有 aria-selected,用 aria-current 表達「目前這一張」,
+    // 螢幕報讀器才不會只靠顏色差異。
+    if (isSelected) {
+      cards[i].setAttribute('aria-current', 'true');
+    } else {
+      cards[i].removeAttribute('aria-current');
+    }
+  }
 }
 
 function focusCard(cardId) {

@@ -225,6 +225,13 @@ function openSyncSettings() {
   if (transportSelect) transportSelect.value = config.transport;
   if (tokenInput) tokenInput.value = config.gistToken || '';
   if (tokenGroup) tokenGroup.hidden = config.transport !== 'gist';
+
+  // 保留期不屬於「同步」,但它同樣是「這個 App 怎麼處理我的資料」的設定,
+  // 放在同一個對話框比另外開一個設定頁誠實:使用者問「我的完成卡片去哪了」時,
+  // 答案就在他剛剛按過的那個對話框裡。
+  const retentionSelect = document.getElementById('retentionSelect');
+  if (retentionSelect) retentionSelect.value = String(getRetentionDays());
+
   if (gistHint) {
     gistHint.textContent = config.gistId
       ? '已連線到既有的同步要點。換一台裝置時,填入同一組 token 即可接上同一份資料。'
@@ -272,7 +279,26 @@ function handleSyncSettingsSubmit(event) {
   };
   saveSyncConfig(next);
 
+  // 保留期是獨立於同步的偏好設定。即使使用者只改這一個下拉,
+  // 按「儲存」也應該生效,所以放在這裡一起套用。
+  const retentionSelect = document.getElementById('retentionSelect');
+  if (retentionSelect) {
+    const wanted = parseInt(retentionSelect.value, 10);
+    if (setRetentionDays(wanted)) {
+      saveState();
+      // 改完立刻清一次,不然「我把保留期改成 3 天」要等最多一分鐘
+      // 才會看到效果,使用者會以為設定沒生效。
+      purgeExpiredDoneCards({ announce: false });
+      render();
+    }
+  }
+
   closeSyncSettings();
+
+  // 排程要跟著設定走:改回「僅本機」就停掉週期檢查,
+  // 改成 gist/memory 就把它啟動。同一個入口處理兩種方向,
+  // 比在每個分支各寫一次不容易漏。
+  startSyncLoop();
 
   if (transport === 'local') {
     announce('已改為僅本機,資料不會離開這台裝置');
@@ -337,6 +363,12 @@ function openConflictView() {
             'data-card-id="' + escapeHtml(conflict.cardId) + '">保留這台裝置的版本</button>' +
           '<button type="button" class="btn btn-secondary conflict-keep-remote" ' +
             'data-card-id="' + escapeHtml(conflict.cardId) + '">保留另一台的版本</button>' +
+          // 兩邊都真的做過事時,「二選一」等於強迫使用者丟掉一份成果。
+          // 只有在兩邊都存在時才提供「兩張都留」。
+          (conflict.local && conflict.remote
+            ? '<button type="button" class="btn btn-secondary conflict-keep-both" ' +
+                'data-card-id="' + escapeHtml(conflict.cardId) + '">兩張都保留</button>'
+            : '') +
         '</div>' +
         '<div class="conflict-note">' + escapeHtml(remoteTitle === localTitle ? '' :
           ('另一台的標題是「' + remoteTitle + '」')) + '</div>';
@@ -385,6 +417,10 @@ function resolveConflict(cardId, keep) {
   // 使用者會覺得「我明明選了,過一會又變回來」。
   const baseRev = Math.max(conflict.localRev || 0, conflict.remoteRev || 0);
 
+  if (keep === 'both') {
+    return keepBothConflictVersions(cardId, conflict, baseRev);
+  }
+
   commitChange(() => {
     APP_STATE.cards = APP_STATE.cards.filter(c => c.id !== cardId);
     if (chosen) {
@@ -407,5 +443,77 @@ function resolveConflict(cardId, keep) {
   else openConflictView();
 
   announce(chosen ? '已保留選擇的版本' : '已刪除這張卡片');
+  return true;
+}
+
+
+// 「兩張都保留」:本機版本留在原 id,另一台版本變成新卡片。
+// 原 id 保留給本機版本,是因為其他裝置可能已經在用那個 id;
+// 新卡片用 generateId() 產生全新 id,才會被當成「新的一張」同步出去。
+function keepBothConflictVersions(cardId, conflict, baseRev) {
+  const nextId = generateId();
+
+  commitChange(() => {
+    // 本機版本留在原位,只把 rev 推高。
+    // 內容以 conflict.local 為準:那是衝突當下記下來的「這台裝置的版本」,
+    // 萬一看板上的物件後來又被動過,這裡才會回到使用者當初選擇的那一份。
+    const localCard = APP_STATE.cards.find(c => c.id === cardId);
+    if (localCard) {
+      if (conflict.local) {
+        const keepOrder = localCard.order;
+        Object.keys(conflict.local).forEach(key => {
+          if (key === 'id') return;
+          localCard[key] = conflict.local[key];
+        });
+        if (typeof keepOrder === 'number') localCard.order = keepOrder;
+      }
+      localCard.rev = baseRev + 1;
+      localCard.updatedAt = Date.now();
+      localCard.updatedBy = ensureDeviceId();
+    } else {
+      // 本機這邊其實是「已刪除」,那就把遠端版本放回原位
+      const restored = JSON.parse(JSON.stringify(conflict.local || conflict.remote));
+      restored.id = cardId;
+      restored.rev = baseRev + 1;
+      restored.updatedAt = Date.now();
+      restored.updatedBy = ensureDeviceId();
+      APP_STATE.cards.push(restored);
+    }
+
+    // 另一台的版本複製成新卡片,標題加註來源,使用者才分得出哪張是哪張。
+    // 「另一台」= 剛剛沒有被留在原 id 的那一份:本機還在就是 remote,
+    // 本機已刪除則是本機當初刪掉的內容(此時 remote 已佔用原 id)。
+    const other = localCard ? conflict.remote : conflict.local;
+    if (other) {
+      const copy = JSON.parse(JSON.stringify(other));
+      copy.id = nextId;
+      copy.title = copy.title + '(另一台裝置的版本)';
+      copy.rev = baseRev + 1;
+      copy.createdAt = Date.now();
+      copy.updatedAt = Date.now();
+      copy.updatedBy = ensureDeviceId();
+      copy.order = nextCardOrder();
+      if (copy.status === 'done') copy.completedAt = Date.now();
+      APP_STATE.cards.push(copy);
+    }
+  });
+
+  // trackChange 會把「就地修改」的卡片 rev 算成 before.rev + 1,
+  // 那可能仍然低於遠端原本的 rev(例如本機 rev=1、遠端 rev=7)。
+  // 這裡在存檔前把原卡片的 rev 拉到 baseRev + 1,否則下一輪同步
+  // 會判定本機比較舊、把使用者剛保留的版本又蓋回去。
+  const kept = APP_STATE.cards.find(c => c.id === cardId);
+  if (kept && kept.rev < baseRev + 1) {
+    kept.rev = baseRev + 1;
+  }
+
+  APP_STATE.conflicts = (APP_STATE.conflicts || []).filter(c => c.cardId !== cardId);
+  saveState();
+  updateSyncUI({});
+
+  if (APP_STATE.conflicts.length === 0) closeConflictView();
+  else openConflictView();
+
+  announce('已保留兩張卡片:原本的,以及標題加上「另一台裝置的版本」的新卡片');
   return true;
 }

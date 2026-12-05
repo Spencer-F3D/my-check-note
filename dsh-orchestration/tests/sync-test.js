@@ -510,6 +510,52 @@ function ids(list) {
       true);
   }
 
+  console.log('=== 回歸:欄位內順序要能同步 ===');
+
+  // --- 26. 只有 order 不同,也必須被視為「改過」 ---
+  // 順序如果沒進簽章,兩台裝置各自拖曳後就永遠不會收斂:
+  // 本機排好、同步後另一台還是舊順序,而且不會有任何錯誤訊息。
+  {
+    const a = snap([card('c1', { order: 1, rev: 2, updatedAt: 200 })], []);
+    const b = snap([card('c1', { order: 5, rev: 3, updatedAt: 300 })], []);
+    const merged = merge(a, b, {
+      c1: { rev: 1, updatedAt: 1, deleted: false }
+    });
+    check('只有 order 不同時視為有變更', merged.conflicts.length === 1,
+      merged.conflicts.length);
+
+    // 兩邊 order 相同就不該冒出衝突
+    const same1 = snap([card('c2', { order: 2 })], []);
+    const same2 = snap([card('c2', { order: 2 })], []);
+    const mergedSame = merge(same1, same2, {
+      c2: { rev: 1, updatedAt: 1, deleted: false }
+    });
+    check('order 相同時不產生衝突', mergedSame.conflicts.length === 0,
+      mergedSame.conflicts.length);
+  }
+
+  // --- 27. 舊卡片沒有 order 時仍能穩定比較 ---
+  // 升級後第一次同步會遇到「一邊有 order、一邊沒有」,
+  // 這時不能拋錯,也不能把整批卡片都判成變更。
+  {
+    const legacy = card('c3');
+    delete legacy.order;
+    const upgraded = card('c3', { order: 1000 });
+    const a = snap([legacy], []);
+    const b = snap([upgraded], []);
+    let threw = null;
+    let merged = null;
+    try {
+      merged = merge(a, b, { c3: { rev: 1, updatedAt: 1, deleted: false } });
+    } catch (e) {
+      threw = e.message;
+    }
+    check('缺少 order 的舊卡片不會讓同步拋錯', threw === null, threw);
+    // 舊卡片退回 createdAt(=1000),與 order:1000 等價 → 不算變更
+    check('舊卡片以 createdAt 視為順序', merged && merged.conflicts.length === 0,
+      merged ? merged.conflicts.length : 'no merge');
+  }
+
   // ==================== 總結 ====================
   const pass = results.filter(r => r.ok).length;
   const fail = results.length - pass;

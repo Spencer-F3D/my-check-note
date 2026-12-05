@@ -9,9 +9,6 @@
 
 // ---------- 類型篩選(選項帶件數) ----------
 function updateTypeFilter() {
-  const select = document.getElementById('typeFilter');
-  if (!select) return;
-
   const counts = {};
   TYPE_ORDER.forEach(type => { counts[type] = 0; });
   APP_STATE.cards.forEach(card => {
@@ -19,16 +16,20 @@ function updateTypeFilter() {
     counts[type] = (counts[type] || 0) + 1;
   });
 
-  select.innerHTML = '<option value="">所有類型</option>';
+  const options = [{ value: '', label: '所有類型' }];
   TYPE_ORDER.forEach(type => {
-    const option = document.createElement('option');
-    option.value = type;
-    option.textContent = TASK_TYPES[type].icon + ' ' +
-      TASK_TYPES[type].label + '(' + counts[type] + ')';
-    select.appendChild(option);
+    options.push({
+      value: type,
+      label: TASK_TYPES[type].icon + ' ' +
+        TASK_TYPES[type].label + '(' + counts[type] + ')'
+    });
   });
 
-  select.value = APP_STATE.filters.type;
+  syncSelectOptions(
+    document.getElementById('typeFilter'),
+    options,
+    APP_STATE.filters.type
+  );
 }
 
 
@@ -79,12 +80,54 @@ function getFocusCards(limit) {
   return scored.slice(0, limit);
 }
 
+// 今日焦點總計時數。只算「有填預估」的卡片,並誠實說出少了幾張,
+// 不讓使用者以為那個數字代表全部。
+function updateFocusSummary(focus) {
+  const sub = document.getElementById('focusSub');
+  if (!sub) return;
+
+  const baseText = '依逾期、期限與優先順序自動挑出最該先做的 ' + FOCUS_LIMIT + ' 項';
+
+  if (!focus.length) {
+    sub.textContent = baseText;
+    return;
+  }
+
+  let totalMin = 0;
+  let estimated = 0;
+  focus.forEach(entry => {
+    const minutes = normalizeEstimate(entry.card.estimateMin);
+    if (minutes > 0) {
+      totalMin += minutes;
+      estimated++;
+    }
+  });
+
+  const parts = [];
+  if (estimated > 0) {
+    parts.push('這 ' + focus.length + ' 項共 ' + formatMinutes(totalMin));
+    if (estimated < focus.length) {
+      parts.push('其中 ' + (focus.length - estimated) + ' 項未估時');
+    }
+  } else {
+    parts.push('這 ' + focus.length + ' 項都還沒填預估時數');
+  }
+
+  sub.textContent = baseText + ' · ' + parts.join(',');
+}
+
+
 function updateFocusPanel() {
   const list = document.getElementById('focusList');
   if (!list) return;
 
   const focus = getFocusCards(FOCUS_LIMIT);
   list.innerHTML = '';
+
+  // 三張焦點各自有預估時數時,把總計寫在標題旁。
+  // 「今天還要多久」是學生真正在問的問題,但它必須清楚標明是「有估時的部分」,
+  // 否則會變成一個看起來很精確、其實只涵蓋一半的數字。
+  updateFocusSummary(focus);
 
   if (!focus.length) {
     const empty = document.createElement('li');

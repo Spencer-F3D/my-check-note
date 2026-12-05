@@ -1,0 +1,78 @@
+# 持續整合 —— 每個 push / PR 都跑一次「不需要瀏覽器」的驗證。
+#
+# 這裡刻意只跑前三段: 靜態門禁、純函式單元測試、同步合併測試。
+# 行為測試、無障礙測試與響應式稽核都要 spawn 一個真實的 Chromium,
+# 在 CI 裡又慢又不穩(而且 headless 的版面計算跟實機不完全一樣)。
+# 那些留在本機用 `bash dsh-orchestration/verify.sh` 跑, CI 只負責
+# 「一眼就能看出壞掉」的那一層 —— 但它一定要有, 否則改壞了沒人擋。
+#
+# 刻意不裝任何 npm 套件: 整個專案零依賴, 測試都是 node 內建模組寫的。
+# 一旦這裡出現 `npm ci`, 就代表某支測試偷偷引入了外部依賴。
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# 同一分支連續 push 時, 舊的執行沒有意義 —— 直接取消, 省額度也省等待。
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: 靜態門禁與單元測試
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: 取出原始碼
+        uses: actions/checkout@v4
+
+      - name: 設定 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # 先印版本, 出問題時一眼就能排除「跑錯 node」這種低級原因。
+      - name: 確認工具鏈
+        run: |
+          node --version
+          bash --version | head -1
+          echo "--- 專案檔案數 ---"
+          ls src/js/*.js | wc -l
+          ls src/css/*.css | wc -l
+
+      - name: 靜態門禁 (gates.sh)
+        run: bash dsh-orchestration/gates.sh
+
+      - name: 純函式單元測試
+        run: node dsh-orchestration/tests/unit-test.js
+
+      - name: 同步合併單元測試
+        run: node dsh-orchestration/tests/sync-test.js
+
+      # 門禁腳本自己會檢查「測試檔都在、而且 verify.sh 都接上了」,
+      # 但 CI 這份清單是另一道保險: 有人在這裡新增步驟卻寫錯檔名時,
+      # 會是這一步先炸, 而不是等到本機才發現。
+      - name: 確認 CI 覆蓋的檔案都存在
+        run: |
+          set -e
+          for f in \
+            dsh-orchestration/gates.sh \
+            dsh-orchestration/verify.sh \
+            dsh-orchestration/tests/unit-test.js \
+            dsh-orchestration/tests/sync-test.js \
+            dsh-orchestration/tests/behaviour-test.js \
+            dsh-orchestration/tests/a11y-perf-test.js \
+            dsh-orchestration/tools/rwd-audit.js; do
+            test -f "$f" || { echo "缺少 $f"; exit 1; }
+          done
+          echo "全部存在"

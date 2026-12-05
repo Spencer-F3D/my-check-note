@@ -75,27 +75,28 @@ if [ "$BROWSER_OK" -eq 1 ]; then
 else
   echo ""
   echo "=============================================================="
-  echo "  瀏覽器不可用($CHROME_PROBE) —— 第 2~4 階段將標為 SKIP"
+  echo "  瀏覽器不可用($CHROME_PROBE) —— 第 4~5 階段將標為 SKIP"
   echo "=============================================================="
   echo "  spawn() 被環境阻擋(EPERM)或找不到 Chromium 執行檔。"
-  echo "  這是環境限制,不是程式缺陷;gates.sh 與 sync-test.js 不需瀏覽器,仍會完整執行。"
+  echo "  這是環境限制,不是程式缺陷;gates.sh、unit-test.js 與 sync-test.js 不需瀏覽器,仍會完整執行。"
   echo "  要用真實瀏覽器驗證時,請設定 PUPPETEER_EXECUTABLE_PATH 或在一般桌面環境執行。"
 fi
 
-run_stage "1/4 靜態門禁 (gates.sh, 18 個 Gate)" bash dsh-orchestration/gates.sh
-run_stage "1b/4 同步合併單元測試 (sync-test.js, 67 項)" "$NODE" dsh-orchestration/tests/sync-test.js
+run_stage "1/5 靜態門禁 (gates.sh, 18 個 Gate)" bash dsh-orchestration/gates.sh
+run_stage "2/5 純函式單元測試 (unit-test.js, 95 項)" "$NODE" dsh-orchestration/tests/unit-test.js
+run_stage "3/5 同步合併單元測試 (sync-test.js, 71 項)" "$NODE" dsh-orchestration/tests/sync-test.js
 
 if [ "$BROWSER_OK" -eq 1 ]; then
-  run_stage "2/4 行為測試 (behaviour-test.js, 119 項)" "$NODE" dsh-orchestration/tests/behaviour-test.js
-  run_stage "3/4 無障礙與效能 (a11y-perf-test.js, 9 項)" "$NODE" dsh-orchestration/tests/a11y-perf-test.js
+  run_stage "4/5 行為測試 (behaviour-test.js, 124 項)" "$NODE" dsh-orchestration/tests/behaviour-test.js
+  run_stage "4b/5 無障礙與效能 (a11y-perf-test.js, 9 項)" "$NODE" dsh-orchestration/tests/a11y-perf-test.js
   # 響應式稽核會用真實的 Chromium 逐一量 12 種尺寸,需要圖形化瀏覽器,
   # 它檢查的是「實際算出來的版面」而不是原始碼字串,只能真跑。
-  run_stage "4/4 響應式尺寸稽核 (rwd-audit.js, 12 尺寸 + 4 對話框)" "$NODE" dsh-orchestration/tools/rwd-audit.js
+  run_stage "5/5 響應式尺寸稽核 (rwd-audit.js, 12 尺寸 + 4 對話框)" "$NODE" dsh-orchestration/tools/rwd-audit.js
 else
   echo ""
-  echo "--- 2/4 行為測試: SKIPPED (瀏覽器不可用)"
-  echo "--- 3/4 無障礙與效能: SKIPPED (瀏覽器不可用)"
-  echo "--- 4/4 響應式尺寸稽核: SKIPPED (瀏覽器不可用)"
+  echo "--- 4/5 行為測試: SKIPPED (瀏覽器不可用)"
+  echo "--- 4b/5 無障礙與效能: SKIPPED (瀏覽器不可用)"
+  echo "--- 5/5 響應式尺寸稽核: SKIPPED (瀏覽器不可用)"
   SKIPPED="$CHROME_PROBE"
 fi
 
@@ -104,13 +105,13 @@ echo "=============================================================="
 if [ -z "$FAILED" ]; then
   echo "  全部可執行的階段通過"
   if [ -n "${SKIPPED:-}" ]; then
-    echo "  跳過: 第 2~4 階段(需要瀏覽器,$SKIPPED)"
+    echo "  跳過: 第 4~5 階段(需要瀏覽器,$SKIPPED)"
   fi
   exit 0
 else
   echo "  以下階段失敗:$FAILED"
   if [ -n "${SKIPPED:-}" ]; then
-    echo "  另有跳過: 第 2~4 階段(需要瀏覽器,$SKIPPED)"
+    echo "  另有跳過: 第 4~5 階段(需要瀏覽器,$SKIPPED)"
   fi
   exit 1
 fi

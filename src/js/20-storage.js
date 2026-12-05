@@ -20,6 +20,60 @@ let skippedInvalidCount = 0;
 const SCHEMA_VERSION = 3;
 
 
+// 儲存失敗的提示只在「第一次」跳出來,而且改成不阻擋操作的橫幅。
+//
+// 原本每次寫入失敗都 alert(),而容量已滿時「每一次操作」都會寫入失敗 →
+// 使用者被連續彈窗追打,而且 alert 是阻塞的,連想按「匯出備份」自救都做不到
+// (彈窗期間整個頁面凍結,只能按確定,下一次操作又再彈一次)。
+// 現在改成:狀態列上方出現一條可關閉的提示,並提供「立即匯出」的出路。
+let storageFailureNotified = false;
+
+function syncStorageFailureBanner(message) {
+  const el = document.getElementById('storageAlert');
+  if (!el) return;
+  const textEl = document.getElementById('storageAlertText');
+
+  if (!message) {
+    el.hidden = true;
+    return;
+  }
+
+  if (textEl) textEl.textContent = message;
+  el.hidden = false;
+}
+
+function notifyStorageFailure(e) {
+  console.error('儲存失敗:', e);
+
+  // 容量爆掉是最常見的原因(ExpoQuotaExceeded / QuotaExceededError),
+  // 這個情況有明確的自救動作可以講,其他錯誤就只報事實。
+  const name = e && e.name ? String(e.name) : '';
+  const isQuota = name === 'QuotaExceededError' ||
+    name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+    (e && e.code === 22);
+
+  const message = isQuota
+    ? '瀏覽器儲存空間已滿,最新變更沒有存檔。請先「匯出備份」,再清掉其他網站的資料或改用匯入還原。'
+    : '資料沒有存檔成功(' + (e && e.message ? e.message : '未知原因') +
+      ')。請先「匯出備份」以免遺失。';
+
+  syncStorageFailureBanner(message);
+
+  // 只播報一次,避免每次操作都打斷螢幕報讀器
+  if (!storageFailureNotified) {
+    storageFailureNotified = true;
+    announce('儲存失敗:變更沒有存到這台裝置,請先匯出備份');
+  }
+}
+
+// 寫入成功就把提示收掉:使用者清出空間或匯出後,不該還掛著紅色橫幅。
+function clearStorageFailure() {
+  if (!storageFailureNotified) return;
+  storageFailureNotified = false;
+  syncStorageFailureBanner('');
+}
+
+
 function saveState() {
   try {
     const data = {
@@ -28,6 +82,9 @@ function saveState() {
       // 標記看板已完成初始化:即使之後清空成 0 張,重新整理也不該再塞回範例資料
       initialized: true,
       version: SCHEMA_VERSION,
+      // 完成卡片的保留天數(0 = 不自動清除)。這是本機偏好,不進同步快照,
+      // 跟 wipLimit 一樣由使用者自己在每台裝置決定。
+      retentionDays: APP_STATE.retentionDays,
 
       // ---- v3:同步用 ----
       // 這些必須一起存,否則重新整理後「哪些還沒同步」就忘了
@@ -42,9 +99,9 @@ function saveState() {
       retry: APP_STATE.retry || { attempts: 0, nextRetryAt: null }
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    clearStorageFailure();
   } catch (e) {
-    console.error('儲存失敗:', e);
-    alert('資料儲存失敗,請確認瀏覽器儲存空間');
+    notifyStorageFailure(e);
   }
 }
 
@@ -155,6 +212,12 @@ function loadState() {
         card.createdAt = card.updatedAt;
       }
 
+      // 欄位內手動排序(v1.3.0 新增)。舊資料沒有 order,用 createdAt 當基準,
+      // 這樣升級後的順序與升級前「看起來一樣」,不會一開就大風吹。
+      if (typeof card.order !== 'number' || !isFinite(card.order)) {
+        card.order = card.createdAt;
+      }
+
       if (!isContestRegistered(card)) {
         unregisteredContests.push(card);
       }
@@ -189,6 +252,14 @@ function loadState() {
     APP_STATE.wipLimit = (typeof parsed.wipLimit === 'number' && parsed.wipLimit > 0)
       ? parsed.wipLimit
       : 3;
+
+    // 保留期落在合法選項之外(舊資料沒這個欄位、或使用者手改壞)時退回預設值,
+    // 不要讓一個奇怪的數字決定卡片會被留多久。
+    APP_STATE.retentionDays =
+      (typeof parsed.retentionDays === 'number' &&
+        RETENTION_OPTIONS.indexOf(parsed.retentionDays) !== -1)
+        ? parsed.retentionDays
+        : RETENTION_DONE_DAYS;
 
     // ---- 同步狀態還原 ----
     // 任何一項壞掉都退回安全預設,不讓整個看板因為同步欄位而開不起來。

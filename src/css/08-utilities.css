@@ -31,6 +31,56 @@
   display: none;
 }
 
+/* 儲存失敗提示。用紅棕色系與篩選摘要(藍)區隔:藍是「篩選中」的中性提示,
+   這裡是「資料可能沒存到」的警告。不可用 display:none 搭配 hidden 之外的
+   方式隱藏,否則 hidden 屬性會失效。 */
+.storage-alert {
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
+  color: #742a2a;
+  background: #fff5f5;
+  border: 1px solid #feb2b2;
+  border-left: 4px solid #e53e3e;
+  border-radius: 6px;
+  padding: 0.5rem 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.storage-alert[hidden] {
+  display: none;
+}
+
+.storage-alert-text {
+  flex: 1 1 16rem;
+  line-height: 1.45;
+}
+
+.storage-alert-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+/* 搜尋關鍵字高亮。用背景色 + font-weight 雙重標示,不只依賴顏色 ——
+   色盲或高對比模式下仍能看出哪裡符合。 */
+mark.match {
+  background: #fde68a;
+  color: inherit;
+  font-weight: 700;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
+@media (prefers-contrast: more) {
+  mark.match {
+    background: #facc15;
+    outline: 1px solid currentColor;
+  }
+}
+
 .sr-only {
   position: absolute;
   width: 1px;

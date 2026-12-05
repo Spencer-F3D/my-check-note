@@ -31,6 +31,45 @@
   opacity: 0.5;
 }
 
+/* 拖曳時的插入位置提示。用「上/下緣的一條粗線」而不是位移整張卡,
+   避免拖曳過程中版面一直跳動。線同時有顏色與厚度,不是只靠顏色 */
+.card.drop-before {
+  position: relative;
+}
+
+.card.drop-before::before,
+.card.drop-after::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: #2b6cb0;
+  border-radius: 2px;
+  z-index: 2;
+}
+
+.card.drop-before::before {
+  top: -6px;
+}
+
+.card.drop-after {
+  position: relative;
+}
+
+.card.drop-after::after {
+  bottom: -6px;
+}
+
+/* 拖到空欄位時,整欄給一個「放在這裡」的底線提示 */
+.card-list.drop-into-empty {
+  min-height: 56px;
+  background: #e2e8f0;
+  border-radius: 6px;
+  outline: 2px dashed #4299e1;
+  outline-offset: 2px;
+}
+
 .card.selected {
   border-color: #4299e1;
   box-shadow: 0 0 0 3px rgba(66, 153, 225, 0.2);

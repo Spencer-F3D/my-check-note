@@ -3,6 +3,38 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!--
+    內容安全政策。
+
+    這個 App 沒有任何內嵌腳本、沒有 on* 屬性、也沒有 eval,
+    所以 script-src 可以收到 'self' 而不需要 'unsafe-inline' ——
+    這是真正擋得住「注入一段腳本標籤或 onerror=」的那一道。
+
+    style-src 保留 'unsafe-inline' 是必要的:子任務進度條用
+    style="width:NN%" 表達百分比(見 src/js/60-render.js 的 subtask-bar-fill)。
+    樣式注入的風險遠低於腳本注入,而且那條 style 的數值是算出來的百分比,
+    不是使用者輸入的字串。
+
+    connect-src 只放行同步要用的兩個端點:api.github.com(讀寫 gist)與
+    gist.githubusercontent.com(大檔時的 raw_url)。沒有這兩個,同步會失敗;
+    多了其他來源,就等於允許把資料往外傳。
+
+    刻意不寫 frame-ancestors:這條指令只能由 HTTP 標頭送,
+    放在 meta 裡會被瀏覽器忽略並在主控台留一條錯誤 ——
+    一個「看起來有設定、其實沒作用」的安全標頭,比沒有更容易誤導人。
+  -->
+  <meta http-equiv="Content-Security-Policy" content="
+    default-src 'self';
+    script-src 'self';
+    style-src 'self' 'unsafe-inline';
+    img-src 'self' data:;
+    font-src 'self';
+    manifest-src 'self';
+    connect-src 'self' https://api.github.com https://gist.githubusercontent.com;
+    object-src 'none';
+    base-uri 'none';
+    form-action 'none'
+  ">
   <title>學生任務看板</title>
   <meta name="description" content="給學生用的任務看板:把測驗溫習、比賽、報告、功課放進同一個看板,內建今日焦點與本週負荷。資料只存在自己的瀏覽器。">
   <meta name="theme-color" content="#2d3748">
@@ -12,6 +44,9 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232d3748'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11.5' fill='none' stroke='%2368d391' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="apple-touch-icon" href="./src/icons/icon-192.png">
+  <!-- 標準名稱。Chrome 說舊的 apple- 前綴已棄用,但 iOS Safari 目前仍只認它,
+       所以兩個都留:先寫標準的,再寫 iOS 需要的。 -->
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
 
@@ -96,7 +131,7 @@
     </div>
 
     <!-- 同步狀態:離線、待同步項目、最後同步時間、錯誤與重試都在這一條 -->
-    <div class="sync-bar" id="syncBar" data-state="local" role="group"
+    <div class="sync-bar" id="syncBar" data-state="local" role="group">
       <span class="sync-dot" aria-hidden="true"></span>
       <span class="sync-status-label" id="syncStatusLabel">僅本機</span>
       <span class="sync-pending" id="syncPending" hidden></span>
@@ -110,6 +145,15 @@
       </span>
     </div>
 
+    <!-- 儲存失敗(最常見是容量已滿)時出現,可關閉且不阻擋操作 -->
+    <div class="storage-alert" id="storageAlert" role="alert" hidden>
+      <span class="storage-alert-text" id="storageAlertText"></span>
+      <span class="storage-alert-actions">
+        <button type="button" class="link-btn" id="storageAlertExportBtn">立即匯出備份</button>
+        <button type="button" class="link-btn" id="storageAlertCloseBtn">知道了</button>
+      </span>
+    </div>
+
     <div class="filter-summary" id="filterSummary" hidden>
       篩選中:顯示 <strong id="filterCount">0</strong> / <span id="filterTotal">0</span> 張
       <button type="button" class="link-btn" id="resetFilterBtn">清除篩選</button>
@@ -118,13 +162,13 @@
     <section class="focus-panel" id="focusPanel" aria-labelledby="focusTitle">
       <div class="focus-head">
         <h2 class="focus-title" id="focusTitle">今日焦點</h2>
-        <span class="focus-sub">依逾期、期限與優先順序自動挑出最該先做的 3 項</span>
+        <span class="focus-sub" id="focusSub">依逾期、期限與優先順序自動挑出最該先做的 3 項</span>
       </div>
       <ul class="focus-list" id="focusList"></ul>
     </section>
 
     <div class="keyboard-hint" role="note" aria-label="鍵盤操作提示">
-      提示:Tab 選取卡片、←/→ 移動欄位、Enter 編輯、Delete 刪除、Ctrl+Z 復原、卡片右上 ⋯ 有更多操作
+      提示:Tab 選取卡片、←/→ 移動欄位、Alt+↑/↓ 調整順序、Enter 編輯、Delete 刪除、Ctrl+Z 復原、卡片右上 ⋯ 有更多操作
     </div>
   </div>
 
@@ -303,7 +347,7 @@
        aria-labelledby="syncModalTitle">
     <div class="modal-content">
       <div class="modal-header">
-        <h2 class="modal-title" id="syncModalTitle">跨裝置同步</h2>
+        <h2 class="modal-title" id="syncModalTitle">資料與同步</h2>
         <button type="button" class="close-btn" id="closeSyncBtn"
                 aria-label="關閉同步設定">&times;</button>
       </div>
@@ -341,9 +385,28 @@
           而且可以用「復原」回到匯入前。不需要帳號,也不經過網路。
         </div>
 
+        <div class="form-group">
+          <label class="form-label" for="retentionSelect">完成卡片保留期</label>
+          <select id="retentionSelect" class="form-input">
+            <option value="0">不自動清除</option>
+            <option value="3">3 天</option>
+            <option value="7">7 天</option>
+            <option value="15" selected>15 天</option>
+            <option value="30">30 天</option>
+            <option value="60">60 天</option>
+            <option value="90">90 天</option>
+          </select>
+          <p class="sync-help">
+            卡片進入「完成」滿這個天數後會自動移除,並在下次同步時一併刪掉。
+            選「不自動清除」就永遠保留,「完成」欄會一直變長。
+          </p>
+        </div>
+
         <div class="sync-backup-row">
           <button type="button" class="btn btn-secondary" id="exportBtn">匯出備份檔</button>
           <button type="button" class="btn btn-secondary" id="importBtn">匯入備份檔</button>
+          <button type="button" class="btn btn-secondary" id="exportCsvBtn">匯出 CSV</button>
+          <button type="button" class="btn btn-secondary" id="exportMarkdownBtn">匯出 Markdown</button>
           <input type="file" id="importFile" accept="application/json,.json" hidden
                  aria-label="選擇備份檔">
         </div>
@@ -377,7 +440,7 @@
   </div>
 
   <footer class="app-footer">
-    <span>學生任務看板 <strong id="appVersion">V1.2.1</strong></span>
+    <span>學生任務看板 <strong id="appVersion">V1.3.0</strong></span>
     <span>資料存在這台裝置的瀏覽器;只有你啟用跨裝置同步時才會上傳</span>
   </footer>
 
