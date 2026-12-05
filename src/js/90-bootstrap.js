@@ -25,6 +25,42 @@ function on(id, eventName, handler) {
   el.addEventListener(eventName, handler);
   return el;
 }
+// 是否跑在 Android 外殼(APK)內。
+// MainActivity 會注入 window.AndroidBridge.isOfflineApp(),回傳 true。
+// 用 try/catch 包住:注入失敗時當成一般網頁,不要讓啟動因此中斷。
+function isAndroidShell() {
+  try {
+    return typeof window.AndroidBridge !== 'undefined' &&
+      window.AndroidBridge !== null &&
+      typeof window.AndroidBridge.isOfflineApp === 'function' &&
+      window.AndroidBridge.isOfflineApp() === true;
+  } catch (e) {
+    return false;
+  }
+}
+
+// 清掉殘留的 Service Worker 註冊與快取。
+// 只在外殼內呼叫;網頁版若被呼叫到,下次載入就會失去離線能力,
+// 所以呼叫端一定要先確認 isAndroidShell()。
+function unregisterStaleServiceWorkers() {
+  if (typeof navigator === 'undefined' || !navigator.serviceWorker) return;
+  // 先解除註冊,再清快取 —— 順序反過來的話,還沒解除的 Service Worker
+  // 可能在這中間又把自己安裝回去,清了等於白清。
+  navigator.serviceWorker.getRegistrations().then(list => {
+    if (!list || list.length === 0) return null;
+    return Promise.all(list.map(reg => reg.unregister().catch(() => false)))
+      .then(() => {
+        console.warn('[看板] 已解除 ' + list.length + ' 個殘留的 Service Worker 註冊');
+        return null;
+      });
+  }).then(() => {
+    if (typeof caches === 'undefined' || !caches.keys) return null;
+    return caches.keys().then(keys => Promise.all(
+      keys.map(key => caches.delete(key).catch(() => false))
+    ));
+  }).catch(() => { /* 清不掉不影響畫面,原生層每次啟動也會再清一次 */ });
+}
+
 function init() {
   const loaded = loadState();
   // 只有在「從未存過資料」或「資料壞掉」時才載入範例資料。
@@ -315,9 +351,21 @@ function init() {
   });
 
   // ---- Service Worker ----
-  // 只在 http(s) 環境註冊。APK 內所有資源本來就在本機,
-  // file:// 則不支援 SW;兩種環境都不該嘗試註冊。
-  if ('serviceWorker' in navigator &&
+  // APK 內一律不註冊,而且要把舊的註冊清掉。
+  //
+  // 原因(這是「HTML 出來了但完全沒有樣式」的真正根因):
+  // 外殼把頁面放在 https://appassets.androidplatform.net/ 這個假來源站台上,
+  // 資源由 MainActivity.shouldInterceptRequest 直接從 assets 讀出來。
+  // 但 Service Worker 自己發出的請求「不會」經過 shouldInterceptRequest,
+  // 它會真的去打 DNS 查這個不存在的網域 → 全部失敗。
+  // 於是:install 時 cache.add() 全滅,fetch 時又快取不到東西,
+  // 每一個 CSS / JS 都變成失敗回應 —— HTML 有渲染,樣式與腳本全滅。
+  // APK 內的資源本來就在本機,不需要離線快取,所以直接不註冊最乾淨。
+  if (isAndroidShell()) {
+    // 已經安裝過的舊版可能留下註冊(而且可能正卡在上面那個失敗狀態),
+    // 這裡主動解除,讓下一次載入回到直接走 assets 的路徑。
+    unregisterStaleServiceWorkers();
+  } else if ('serviceWorker' in navigator &&
       (location.protocol === 'https:' || location.protocol === 'http:')) {
     navigator.serviceWorker.register('./sw.js').catch(err => {
       // 註冊失敗不影響 App:最壞情況只是離線時網頁版打不開

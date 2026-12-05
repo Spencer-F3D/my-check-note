@@ -15,7 +15,7 @@
 // 它是 Service Worker 的更新觸發點:只要這裡沒改,使用者的快取就不會換,
 // 改了程式也看不到新版本。比對由 dsh-orchestration/gates.sh 的 Gate 把關,
 // 不靠人工記得同步兩處。
-const APP_VERSION_FOR_CACHE = 'v1.3.0';
+const APP_VERSION_FOR_CACHE = 'v1.3.1';
 const CACHE_NAME = 'my-check-note-' + APP_VERSION_FOR_CACHE;
 
 // 首次安裝就要有的核心檔案。少列一個,離線時就會缺那一塊。

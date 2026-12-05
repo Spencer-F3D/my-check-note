@@ -1385,6 +1385,42 @@ else
   fail "找不到 .github/workflows/ci.yml(改壞了沒有任何自動檢查)"
 fi
 
+# --- 18.14 APK 內不得註冊 Service Worker ---
+# 這道門禁是為了一個實際發生過、而且非常難查的缺陷加的:
+#
+# APK 把頁面掛在 https://appassets.androidplatform.net/ 這個假來源站台上,
+# 資源由 MainActivity.shouldInterceptRequest 從 assets 讀出來。
+# 但 Service Worker 自己發出的 fetch() 不會經過 shouldInterceptRequest,
+# 它會真的去打 DNS 查那個不存在的網域 -> 每個請求都失敗。
+# 結果:HTML 出來了、10 個 CSS 與 20 個 JS 全部沒載入,整頁只剩純文字,
+# 而網頁層「解除註冊」的程式碼本身也是一支 JS,同樣被擋掉,
+# 使用者重開幾次都不會自己好。桌機與手機 Chrome 都測不出來。
+#
+# 修法有兩層:網頁層在外殼內不註冊(90-bootstrap.js 的 isAndroidShell),
+# 原生層每次啟動清掉 Service Worker 儲存區(MainActivity.clearServiceWorkerStorage)。
+# 這道門禁確保這兩層都還在,不會被後續重構悄悄拿掉。
+BOOTSTRAP_JS="$JS_DIR/90-bootstrap.js"
+MAIN_ACTIVITY="$ROOT_DIR/android/src/io/github/spencerf3d/mychecknote/MainActivity.java"
+SW_GUARD_MISSING=()
+grep -qF "isAndroidShell" "$BOOTSTRAP_JS" || SW_GUARD_MISSING+=("90-bootstrap.js 缺 isAndroidShell()")
+grep -qF "unregisterStaleServiceWorkers" "$BOOTSTRAP_JS" || SW_GUARD_MISSING+=("90-bootstrap.js 缺 unregisterStaleServiceWorkers()")
+if [ -f "$MAIN_ACTIVITY" ]; then
+  grep -qF "clearServiceWorkerStorage" "$MAIN_ACTIVITY" || SW_GUARD_MISSING+=("MainActivity 缺 clearServiceWorkerStorage()")
+else
+  SW_GUARD_MISSING+=("找不到 MainActivity.java")
+fi
+# 外殼判斷必須真的擋在 register 之前:註冊那一行不可以無條件執行。
+if grep -A3 -F "isAndroidShell())" "$BOOTSTRAP_JS" | grep -qF "unregisterStaleServiceWorkers"; then
+  :
+else
+  SW_GUARD_MISSING+=("isAndroidShell() 沒有接上解除註冊的分支")
+fi
+if [ ${#SW_GUARD_MISSING[@]} -eq 0 ]; then
+  pass "APK 內不註冊 Service Worker(網頁層跳過 + 原生層清除)"
+else
+  fail "APK 的 Service Worker 防護不完整: ${SW_GUARD_MISSING[*]}"
+fi
+
 # 移除合併暫存檔(mktemp 開的檔在 /tmp, 不屬於專案, 一併清掉)
 if [ -n "$SRC_FILE" ] && [ -f "$SRC_FILE" ]; then
   rm -f "$SRC_FILE"

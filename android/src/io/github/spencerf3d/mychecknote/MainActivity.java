@@ -19,6 +19,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.HashMap;
@@ -70,6 +71,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        // 必須在建立 WebView 之前清掉 Service Worker 儲存區,理由見下方方法註解。
+        clearServiceWorkerStorage();
+
         webView = new WebView(this);
         webView.setLayoutParams(new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -117,6 +121,92 @@ public class MainActivity extends Activity {
 
         setContentView(webView);
         webView.loadUrl(START_URL);
+    }
+
+    // ==================== Service Worker 清理 ====================
+
+    /**
+     * 清掉 WebView 的 Service Worker 儲存區。
+     *
+     * 為什麼非做不可(這是「手機上只剩純文字」的真正根因):
+     *
+     * 這個 App 的網頁層會註冊 Service Worker(見 src/js/90-bootstrap.js),
+     * 那是給「部署在網路上」的版本做離線快取用的。但 APK 內頁面掛在
+     * https://appassets.androidplatform.net/ 這個「假」來源站台上,
+     * 資源全部由 shouldInterceptRequest 從 assets 直接讀出來。
+     *
+     * 關鍵事實:Service Worker 自己發出的 fetch() **不會**經過
+     * shouldInterceptRequest。它會拿這個假網域去問真正的 DNS,
+     * 而那個網域不存在 → 每一個請求都失敗。
+     *
+     * 於是就出現這個死亡螺旋:
+     *   主文件 → 不經 SW(部分 WebView 版本不過濾主框架)→ 正常顯示 HTML
+     *   CSS/JS → 經 SW → 全部失敗 → 只剩沒有樣式的純文字
+     *   而網頁層「解除註冊」的程式碼自己就是一支 JS → 也一起被擋掉
+     *   → 使用者無論重開幾次都不會自己好
+     *
+     * 所以必須在原生這一層清掉:WebView 建立之前把 Service Worker 的
+     * 儲存目錄刪掉,讓它回到「沒有任何註冊」的乾淨狀態。
+     *
+     * 只刪 Service Worker 這一個子目錄,不動 Local Storage / IndexedDB,
+     * 使用者的看板資料(localStorage)完全不受影響。
+     *
+     * APK 內本來就不需要 Service Worker(所有資源都在本機),所以
+     * 每次啟動都清一次是安全的,而且能順手清掉未來任何殘留。
+     */
+    private void clearServiceWorkerStorage() {
+        try {
+            File dataDir = new File(getApplicationInfo().dataDir);
+            File appWebView = new File(dataDir, "app_webview");
+            int removed = deleteServiceWorkerDirs(appWebView, 0);
+            if (removed > 0) {
+                Log.i(TAG, "已清除 " + removed + " 個 Service Worker 儲存區");
+            }
+        } catch (Throwable t) {
+            // 清不掉也不能讓 App 開不起來;網頁層還有一道解除註冊的保險。
+            Log.w(TAG, "清除 Service Worker 儲存區失敗: " + t);
+        }
+    }
+
+    /** 遞迴找出所有名為 "Service Worker" 的目錄並刪除,回傳刪掉的數量。 */
+    private int deleteServiceWorkerDirs(File dir, int depth) {
+        if (dir == null || depth > 4 || !dir.isDirectory()) {
+            return 0;
+        }
+        File[] children = dir.listFiles();
+        if (children == null) {
+            return 0;
+        }
+        int removed = 0;
+        for (File child : children) {
+            if (child == null || !child.isDirectory()) {
+                continue;
+            }
+            if ("Service Worker".equals(child.getName())) {
+                deleteRecursively(child);
+                removed++;
+            } else {
+                removed += deleteServiceWorkerDirs(child, depth + 1);
+            }
+        }
+        return removed;
+    }
+
+    private void deleteRecursively(File file) {
+        if (file == null) {
+            return;
+        }
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    deleteRecursively(child);
+                }
+            }
+        }
+        // 刪不掉的單一檔案(例如被鎖住)忽略即可,下次啟動會再試一次。
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
     }
 
     // ==================== assets 攔截 ====================

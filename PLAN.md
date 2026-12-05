@@ -1,7 +1,7 @@
-# 學生任務看板 V1.3.0 - 開發計劃
+# 學生任務看板 V1.3.1 - 開發計劃
 
-> 目前版本:**V1.3.0**。版本號出現在 `src/js/00-config.js` 的 `APP_VERSION`、`index.html` 的頁尾、
-> `README.md`、`PLAN.md` 與 git tag(`v1.3.0`),五處必須一致,由 Gate 18.5 把關。
+> 目前版本:**V1.3.1**。版本號出現在 `src/js/00-config.js` 的 `APP_VERSION`、`index.html` 的頁尾、
+> `README.md`、`PLAN.md` 與 git tag(`v1.3.1`),五處必須一致,由 Gate 18.5 把關。
 >
 > 另有第六處 `sw.js` 的 `APP_VERSION_FOR_CACHE`:Service Worker 在獨立執行環境,讀不到
 > `00-config.js` 的 `APP_VERSION`,只能手寫一份。它由 Gate 18.9 單獨比對,漏改即失敗。
@@ -1093,14 +1093,14 @@ SyncEngine.run()
 ## 交付形式
 
 - **模式**: git repository,推送到 `github.com/Spencer-F3D/my-check-note`(PUBLIC)
-- **版本**: `V1.3.0`,git tag `v1.3.0`(v1.2.0 是同步與 APK → minor;v1.2.1 是缺陷修正 → patch;
-  v1.3.0 是依審查建議的功能補齊與強化 → minor)
+- **版本**: `V1.3.1`,git tag `v1.3.1`(v1.2.0 是同步與 APK → minor;v1.2.1 是缺陷修正 → patch;
+  v1.3.0 是依審查建議的功能補齊與強化 → minor;v1.3.1 是修好 APK 內只剩純文字 → patch)
 - **產物**: `index.html` + `src/css/*` + `src/js/*` + `sw.js` + `manifest.webmanifest` +
   `android/` + `README.md` + `PLAN.md` + `dsh-orchestration/` + `dist/*.apk`
 - **使用方式**: 三種,都不需要伺服器
   1. 線上:`https://spencer-f3d.github.io/my-check-note/`(可「加到主畫面」變 PWA)
   2. 本機:直接雙擊 `index.html`
-  3. Android:`dist/my-check-note-1.3.0.apk` 側載安裝
+  3. Android:`dist/my-check-note-1.3.1.apk` 側載安裝
 - **測試**: `bash dsh-orchestration/verify.sh` 一鍵跑完全部階段
 
 ## 時程估計
@@ -1172,3 +1172,14 @@ SyncEngine.run()
    補上欄位內手動排序(含 `Alt+↑/↓` 等價操作)、衝突「兩張都保留」、保留期可設定、
    CSV/Markdown 匯出、今日焦點總量與搜尋高亮;並新增純函式單元測試(95 項)、
    CI workflow 與兩道新門禁(18.12 / 18.13)。詳見 AC-29。
+12. **修好 APK 內只剩純文字並升為 v1.3.1**(依 m02243 指示) —— 根因是 Service Worker:
+   APK 把頁面掛在 `https://appassets.androidplatform.net/` 這個假來源站台,資源由
+   `MainActivity.shouldInterceptRequest` 從 assets 讀出;但 Service Worker 自己發出的
+   `fetch()` **不經過** `shouldInterceptRequest`,它會拿這個假網域去問真正的 DNS,
+   該網域不存在 → 每個請求都失敗。結果 HTML 有渲染、10 個 CSS 與 20 個 JS 全部沒載入,
+   整頁只剩純文字;而網頁層「解除註冊」的程式碼本身也是一支 JS,同樣被擋,
+   使用者重開幾次都不會自己好。桌機與手機 Chrome 都測不出來,因為都沒有那層攔截。
+   修法兩層:網頁層在 `isAndroidShell()` 為真時跳過註冊並解除殘留
+   (`unregisterStaleServiceWorkers()`),原生層每次啟動清掉 Service Worker 儲存區
+   (`clearServiceWorkerStorage()`,只刪 Service Worker 子目錄,不動 localStorage)。
+   新增 Gate 18.14 把關。CSP 維持原本的嚴格版本(它與此缺陷無關)。

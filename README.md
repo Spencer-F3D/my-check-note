@@ -1,4 +1,4 @@
-# 學生任務看板 V1.3.0
+# 學生任務看板 V1.3.1
 
 一個給學生用的單頁任務看板。把測驗溫習、比賽、報告、功課放進同一個看板，
 回答三個每天都會遇到的問題：**現在該先做哪一個**、**這週還有多滿**、**哪件事快到期了**。
@@ -22,7 +22,7 @@
 
 1. **線上下載即用** —— 開啟上面的網址。
 2. **本機使用** —— 直接用瀏覽器打開 `index.html`。不需要伺服器、不需要安裝、不需要建置。
-3. **Android APK** —— 側載 `dist/my-check-note-1.3.0.apk`（見下方「Android 安裝」）。
+3. **Android APK** —— 側載 `dist/my-check-note-1.3.1.apk`（見下方「Android 安裝」）。
 
 ```
 雙擊 index.html
@@ -56,7 +56,7 @@ APK 是**直接呼叫 Android build-tools** 產生的（不需要 gradle、不�
 bash android/build-apk.sh
 ```
 
-產物在 `dist/my-check-note-1.3.0.apk`。建置需要 JDK 8+ 與 Android SDK build-tools
+產物在 `dist/my-check-note-1.3.1.apk`。建置需要 JDK 8+ 與 Android SDK build-tools
 （本機為 JDK 21 + build-tools 35.0.0）。
 
 **側載方式一：檔案管理員**
@@ -68,7 +68,7 @@ bash android/build-apk.sh
 **側載方式二：adb**
 
 ```bash
-adb install -r dist/my-check-note-1.3.0.apk
+adb install -r dist/my-check-note-1.3.1.apk
 ```
 
 `-r` 表示覆蓋安裝、保留既有資料。要從乾淨狀態測試時先 `adb uninstall io.github.spencerf3d.mychecknote`。
@@ -122,15 +122,31 @@ APK 的 assets 內含 `index.html`、全部 CSS/JS、`sw.js`、`manifest.webmani
 
 ## 版本
 
-目前版本：**V1.3.0**（git tag `v1.3.0`）
+目前版本：**V1.3.1**（git tag `v1.3.1`）
 
-版本號只有一個來源：`src/js/00-config.js` 的 `const APP_VERSION = '1.3.0'`。
+版本號只有一個來源：`src/js/00-config.js` 的 `const APP_VERSION = '1.3.1'`。
 頁尾顯示、`README.md`、`PLAN.md` 與 git tag 必須一致，由 `gates.sh` 的 Gate 18.5 交叉比對。
 改版時只需要改這一行，再同步文件與 tag。
 
 唯一無法自動同步的是 `sw.js` 的 `APP_VERSION_FOR_CACHE`——Service Worker 跑在獨立的
 全域環境，讀不到 `00-config.js`，只能手寫一份。它由 Gate 18.9 單獨比對，漏改即失敗
 （漏改的後果是使用者一直拿到舊快取）。
+
+### APK 內為什麼不註冊 Service Worker
+
+APK 把頁面掛在 `https://appassets.androidplatform.net/` 這個假來源站台上，資源由
+`MainActivity.shouldInterceptRequest` 直接從 assets 讀出來。**但 Service Worker 自己
+發出的 `fetch()` 不會經過 `shouldInterceptRequest`**，它會拿這個假網域去問真正的 DNS，
+而該網域不存在 → 每個請求都失敗。
+
+這造成過一次「手機上只剩純文字」的缺陷：HTML 有渲染，但 10 個 CSS 與 20 個 JS 全部
+沒載入；而網頁層「解除註冊」的程式碼本身也是一支 JS，同樣被擋掉，使用者重開幾次都
+不會自己好。桌機與手機 Chrome 都測不出來，因為都沒有那層攔截。
+
+所以現在有兩層防護：網頁層在 `isAndroidShell()` 為真時跳過註冊並解除殘留
+（`unregisterStaleServiceWorkers()`），原生層每次啟動清掉 Service Worker 儲存區
+（`clearServiceWorkerStorage()`，只刪 Service Worker 子目錄，不動 localStorage）。
+Gate 18.14 會檢查這兩層都還在。
 
 ---
 
